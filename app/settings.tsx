@@ -1,0 +1,13 @@
+import React from 'react';
+import { Text, View } from 'react-native';
+
+export default function SettingsScreen() {
+  return (
+    <View style={{ flex: 1, backgroundColor: '#F6F7FB', padding: 24, justifyContent: 'center', alignItems: 'center' }}>
+      <View style={{ width: '100%', maxWidth: 420, backgroundColor: 'white', borderRadius: 28, padding: 28, shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 2 }}>
+        <Text style={{ color: '#1E3A8A', fontSize: 28, fontWeight: 'bold', marginBottom: 16, fontFamily: 'Delight' }}>Settings</Text>
+        <Text style={{ color: '#888', fontSize: 16 }}>Settings coming soon.</Text>
+      </View>
+    </View>
+  );
+} 
