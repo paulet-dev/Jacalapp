@@ -1,460 +1,506 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as FileSystem from 'expo-file-system';
+import { Picker } from '@react-native-picker/picker';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
-import React, { useState } from 'react';
-import { Alert, Button, FlatList, Modal, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import TemplatesGallery from './templates';
+import React, { useContext, useState } from 'react';
+import { Alert, Button, FlatList, Image, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { WebView } from 'react-native-webview';
+import DeleteIcon from '../components/DeleteIcon';
+import DownloadIcon from '../components/DownloadIcon';
+import EditIcon from '../components/EditIcon';
+import EyeIcon from '../components/EyeIcon';
+import FactoInvoiceIcon from '../components/FactoInvoiceIcon';
+import InvoicePaidCheckbox from '../components/InvoicePaidCheckbox';
+import { Client, DataContext, Invoice, InvoiceItem } from './dataContext';
 
-// Type de prestation
-interface InvoiceItem {
-  description: string;
-  rate: string;
-  quantity: string;
-}
-// Type de facture
-interface Invoice {
-  id: string;
-  title: string;
-  amount: string;
-  client: string;
-  paid: boolean;
-  items?: InvoiceItem[];
+const TEMPLATES = [
+  { key: 'classic', name: 'Classique' },
+  { key: 'modern', name: 'Moderne' },
+  { key: 'minimal', name: 'Minimaliste' },
+  { key: 'corporate', name: 'Corporate' },
+  { key: 'fun', name: 'Fun' },
+  { key: 'prominimal', name: 'Pro Minimal' },
+];
+
+function getInvoiceHTML(invoice: Invoice, client: Client | undefined, templateKey: string, profile: any) {
+  const itemsRows = invoice.items.map((item: InvoiceItem) => `
+    <tr>
+      <td style="padding: 8px 4px; border-bottom: 1px solid #222;">${item.description}</td>
+      <td style="padding: 8px 4px; border-bottom: 1px solid #222; text-align: center;">${item.quantity}</td>
+      <td style="padding: 8px 4px; border-bottom: 1px solid #222; text-align: right;">${item.rate} €</td>
+      <td style="padding: 8px 4px; border-bottom: 1px solid #222; text-align: right;">${parseFloat(item.rate || '0') * parseFloat(item.quantity || '0')} €</td>
+    </tr>
+  `).join('');
+  const subtotal = invoice.items.reduce((sum: number, item: InvoiceItem) => sum + (parseFloat(item.rate || '0') * parseFloat(item.quantity || '0')), 0);
+  const tax = subtotal * 0.05; // 5% for modern, 0 for classic
+  const discount = templateKey === 'modern' ? subtotal * 0.1 : 0;
+  const total = subtotal + (templateKey === 'modern' ? tax : 0) - discount;
+  const logoTag = profile.logo && !profile.logo.startsWith('file://')
+    ? `<img src='${profile.logo}' style='width: 60px; height: 60px; border-radius: 12px; object-fit: cover; margin-bottom: 8px;' />`
+    : '';
+
+  if (templateKey === 'modern') {
+    // MODERN STYLE (invoice-template-2.jpg)
+    return `
+      <div style="font-family: 'Segoe UI', Arial, sans-serif; background: #faf8f3; padding: 32px; border-radius: 24px; max-width: 900px; margin: auto; color: #111;">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+          <div style="flex: 1; max-width: 320px; margin-right: 32px;">
+            <div style="display: flex; align-items: center; margin-bottom: 18px;">
+              <div style="margin-right: 12px;">
+                ${logoTag ? `<div style='background: #fff; border: 2px solid #111; border-radius: 8px; width: 64px; height: 64px; display: flex; align-items: center; justify-content: center;'>${logoTag}</div>` : `<div style='background: #111; color: #fff; width: 64px; height: 64px; display: flex; align-items: center; justify-content: center; font-size: 32px; font-weight: bold; border-radius: 8px;'>${profile.name ? profile.name[0] : 'M'}</div>`}
+              </div>
+              <div style="font-size: 13px; color: #222;">Quality is Our Priority.</div>
+            </div>
+            <div style="font-size: 28px; font-weight: bold; margin-bottom: 8px;">Invoice to :</div>
+            <div style="font-size: 20px; font-weight: bold; margin-bottom: 2px;">${client ? client.firstName + ' ' + client.lastName : ''}</div>
+            <div style="font-size: 13px; color: #222; margin-bottom: 2px;">${client?.company || ''}</div>
+            <div style="font-size: 13px; color: #222; margin-bottom: 2px;">${client?.address || ''}</div>
+            <div style="font-size: 13px; color: #222; margin-bottom: 2px;">Invoice no. <b>${invoice.id || ''}</b></div>
+            <div style="font-size: 13px; color: #222; margin-bottom: 2px;">Date: ${new Date().toLocaleDateString()}</div>
+            <div style="font-size: 13px; color: #222; margin-bottom: 2px;">Status: <b>Pending Payment</b></div>
+            <div style="font-size: 13px; color: #222; margin-bottom: 2px;">Total Due:</div>
+            <div style="font-size: 28px; font-weight: bold; color: #111; margin-bottom: 8px;">${total.toFixed(2)} €</div>
+            <div style="font-size: 13px; color: #222; margin-bottom: 2px;">Payment Method:</div>
+            <div style="font-size: 13px; color: #222; margin-bottom: 2px;">Card Payment<br>Visa / MasterCard</div>
+            <div style="font-size: 13px; color: #222; margin-bottom: 2px;">Paypal<br>${profile.email || ''}</div>
+          </div>
+          <div style="flex: 2;">
+            <div style="text-align: right; font-size: 38px; font-weight: bold; margin-bottom: 12px; letter-spacing: 2px;">INVOICE</div>
+            <table style="width: 100%; border-collapse: collapse; margin-bottom: 0;">
+              <thead>
+                <tr style="background: #111; color: #fff;">
+                  <th style="text-align: left; padding: 10px 6px; font-size: 15px;">ITEM DETAILS</th>
+                  <th style="text-align: center; padding: 10px 6px; font-size: 15px;">QTY</th>
+                  <th style="text-align: right; padding: 10px 6px; font-size: 15px;">PRICE</th>
+                  <th style="text-align: right; padding: 10px 6px; font-size: 15px;">AMOUNT</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${itemsRows}
+              </tbody>
+            </table>
+            <div style="display: flex; justify-content: flex-end; margin-top: 0;">
+              <div style="background: #111; color: #fff; padding: 18px 24px; border-radius: 0 0 8px 8px; min-width: 220px; margin-top: 0;">
+                <div style="display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 15px;"><span>Sub-Total</span><span>${subtotal.toFixed(2)} €</span></div>
+                <div style="display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 15px;"><span>Tax [5%]</span><span>${tax.toFixed(2)} €</span></div>
+                <div style="display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 15px;"><span>Discount [10%]</span><span>${discount.toFixed(2)} €</span></div>
+                <div style="display: flex; justify-content: space-between; font-size: 22px; font-weight: bold; margin-top: 10px;"><span>TOTAL</span><span>${total.toFixed(2)} €</span></div>
+              </div>
+            </div>
+            <div style="margin-top: 32px; border: 1px solid #222; border-radius: 6px; padding: 16px; background: #fff;">
+              <div style="font-weight: bold; margin-bottom: 6px;">Terms & Conditions</div>
+              <div style="font-size: 13px; color: #222; margin-bottom: 6px;">Merci pour votre confiance !</div>
+              <div style="font-size: 13px; color: #222;">Toutes les prestations sont dues à réception de la facture.</div>
+            </div>
+            <div style="margin-top: 32px; display: flex; align-items: center;">
+              <div style="font-size: 18px; font-weight: bold; margin-right: 18px;">${profile.name || ''}</div>
+              <div style="font-size: 13px; color: #222;">${profile.siret ? 'SIRET : ' + profile.siret : ''}</div>
+            </div>
+          </div>
+        </div>
+        <div style="margin-top: 32px; font-size: 13px; color: #fff; background: #111; padding: 10px 18px; border-radius: 6px; text-align: center;">
+          ${profile.address || ''} | ${profile.email || ''}
+        </div>
+      </div>
+    `;
+  }
+
+  // CLASSIC STYLE (invoice-template-1.jpg, default)
+  return `
+    <div style="font-family: 'Segoe UI', Arial, sans-serif; background: #faf8f3; padding: 40px; border-radius: 24px; max-width: 800px; margin: auto; color: #111;">
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 32px;">
+        <div style="display: flex; flex-direction: row; align-items: center;">
+          ${logoTag ? `<div style='background: #fff; border: 2px solid #111; border-radius: 8px; width: 64px; height: 64px; display: flex; align-items: center; justify-content: center; margin-right: 18px;'>${logoTag}</div>` : ''}
+          <span style="font-size: 54px; font-weight: bold; letter-spacing: -2px; margin-bottom: 8px;">Invoice</span>
+        </div>
+        <div style="text-align: right; min-width: 180px;">
+          <div style="font-size: 18px; margin-bottom: 2px;">${new Date().toLocaleDateString()}</div>
+          <div style="font-size: 16px; font-weight: bold;">Invoice No. <span style="font-weight: 900;">${invoice.id || ''}</span></div>
+        </div>
+      </div>
+      <hr style="border: none; border-top: 2px solid #222; margin: 18px 0 18px 0;" />
+      <div style="display: flex; justify-content: flex-start; align-items: flex-start; margin-bottom: 18px;">
+        <div style="flex: 1;">
+          <div style="font-weight: bold; margin-bottom: 6px;">Billed to:</div>
+          <div style="margin-bottom: 2px;">${client ? client.firstName + ' ' + client.lastName : ''}</div>
+          <div style="margin-bottom: 2px;">${client?.phone || ''}</div>
+          <div style="margin-bottom: 2px;">${client?.address || ''}</div>
+        </div>
+      </div>
+      <hr style="border: none; border-top: 2px solid #222; margin: 18px 0 18px 0;" />
+      <table style="width: 100%; border-collapse: collapse; margin-bottom: 32px;">
+        <thead>
+          <tr style="background: #faf8f3; border-bottom: 2px solid #222;">
+            <th style="text-align: left; padding: 8px 4px; font-size: 16px;">Description</th>
+            <th style="text-align: right; padding: 8px 4px; font-size: 16px;">Rate</th>
+            <th style="text-align: right; padding: 8px 4px; font-size: 16px;">Hours</th>
+            <th style="text-align: right; padding: 8px 4px; font-size: 16px;">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${itemsRows}
+        </tbody>
+      </table>
+      <div style="display: flex; flex-direction: column; align-items: flex-end; margin-bottom: 32px;">
+        <div style="font-size: 16px; margin-bottom: 4px;">Subtotal <span style="margin-left: 32px; font-weight: bold;">${subtotal.toFixed(2)} €</span></div>
+        <div style="font-size: 16px; margin-bottom: 4px;">Tax (0%) <span style="margin-left: 32px; font-weight: bold;">0.00 €</span></div>
+        <div style="font-size: 22px; font-weight: bold;">Total <span style="margin-left: 32px;">${subtotal.toFixed(2)} €</span></div>
+      </div>
+      <hr style="border: none; border-top: 2px solid #222; margin: 32px 0 18px 0;" />
+      <div style="display: flex; flex-direction: row; justify-content: space-between; align-items: flex-start;">
+        <div style="flex: 1;">
+          <div style="font-weight: bold; margin-bottom: 4px;">Payment Information</div>
+          <div style="margin-bottom: 2px;">${profile.name || ''}</div>
+          <div style="margin-bottom: 2px;">${profile.siret ? 'SIRET : ' + profile.siret : ''}</div>
+          <div style="margin-bottom: 2px;">${profile.email || ''}</div>
+          <div style="margin-bottom: 2px;">${profile.address || ''}</div>
+        </div>
+        <div style="flex: 1; text-align: right;">
+          <div style="font-weight: bold; margin-bottom: 4px;">${profile.name || ''}</div>
+          ${logoTag}
+          <div style="margin-bottom: 2px;">${profile.address || ''}</div>
+          <div style="margin-bottom: 2px;">${profile.email || ''}</div>
+        </div>
+      </div>
+    </div>
+  `;
 }
 
 export default function InvoicesScreen() {
-  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const { clients, invoices, addInvoice, deleteInvoice, updateInvoice, addClient } = useContext(DataContext);
   const [modalVisible, setModalVisible] = useState(false);
   const [editInvoice, setEditInvoice] = useState<Invoice | null>(null);
-  const [form, setForm] = useState({
-    title: '',
-    amount: '',
-    client: '',
-    template: 'classic',
-    items: [
-      { description: '', rate: '', quantity: '' }
-    ]
-  });
-  const [selectedTemplate, setSelectedTemplate] = useState('classic');
-  const [templateModalVisible, setTemplateModalVisible] = useState(false);
-  const [activeTab, setActiveTab] = useState<'invoices' | 'templates'>('invoices');
+  const [form, setForm] = useState<Omit<Invoice, 'id' | 'paid'> & { paid?: boolean }>({ clientId: '', title: '', amount: '', template: 'classic', items: [ { description: '', rate: '', quantity: '' } ] });
+  const [activeTab, setActiveTab] = useState<'invoices'>('invoices');
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [showClientForm, setShowClientForm] = useState(false);
+  const [clientForm, setClientForm] = useState({ firstName: '', lastName: '', company: '', email: '', phone: '', address: '' });
+  const [showTemplatePreview, setShowTemplatePreview] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
+  const [previewHTML, setPreviewHTML] = useState('');
+  const [profile, setProfile] = useState<any>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  // Modèles HTML de facture
-  const invoiceTemplates: Record<string, (invoice: Invoice, user: any) => string> = {
-    classic: (invoice, user) => `
-      <div style="font-family: Arial; padding: 32px;">
-        <img src="${user.logo || ''}" style="width: 100px; height: 100px; object-fit: contain; margin-bottom: 16px;" />
-        <h1 style="color: ${user.brandColor || '#1E3A8A'};">Facture</h1>
-        <p><strong>Freelance :</strong> ${user.name || ''} <br/> SIRET : ${user.siret || ''} <br/> Email : ${user.email || ''} <br/> Adresse : ${user.address || ''}</p>
-        <hr/>
-        <p><strong>Client :</strong> ${invoice.client}</p>
-        <p><strong>Titre :</strong> ${invoice.title}</p>
-        <p><strong>Montant :</strong> ${invoice.amount} €</p>
-        <p><strong>Status :</strong> ${invoice.paid ? 'Payée' : 'Non payée'}</p>
-      </div>
-    `,
-    modern: (invoice, user) => `
-      <div style="font-family: 'Segoe UI', sans-serif; background: #f6f7fb; padding: 40px; border-radius: 24px;">
-        <div style="display: flex; align-items: center; margin-bottom: 24px;">
-          <img src="${user.logo || ''}" style="width: 60px; height: 60px; border-radius: 12px; margin-right: 16px;" />
-          <div>
-            <h2 style="margin: 0; color: ${user.brandColor || '#2563EB'};">${user.name || ''}</h2>
-            <div style="font-size: 12px; color: #888;">SIRET : ${user.siret || ''}</div>
-            <div style="font-size: 12px; color: #888;">${user.email || ''}</div>
-            <div style="font-size: 12px; color: #888;">${user.address || ''}</div>
-          </div>
-        </div>
-        <h1 style="color: ${user.brandColor || '#2563EB'};">Facture</h1>
-        <div style="margin-bottom: 12px;"><strong>Client :</strong> ${invoice.client}</div>
-        <div style="margin-bottom: 12px;"><strong>Titre :</strong> ${invoice.title}</div>
-        <div style="margin-bottom: 12px;"><strong>Montant :</strong> <span style="color: #22c55e;">${invoice.amount} €</span></div>
-        <div style="margin-bottom: 12px;"><strong>Status :</strong> <span style="color: ${invoice.paid ? '#22c55e' : '#f59e42'};">${invoice.paid ? 'Payée' : 'Non payée'}</span></div>
-      </div>
-    `,
-    minimal: (invoice, user) => `
-      <div style="font-family: 'Helvetica Neue', Arial, sans-serif; padding: 40px; color: #222;">
-        <div style="display: flex; align-items: center; margin-bottom: 24px;">
-          <img src="${user.logo || ''}" style="width: 48px; height: 48px; margin-right: 16px;" />
-          <span style="font-size: 20px; font-weight: bold;">${user.name || ''}</span>
-        </div>
-        <h2 style="color: ${user.brandColor || '#222'}; margin-bottom: 24px;">Facture</h2>
-        <div style="margin-bottom: 8px;"><strong>Client :</strong> ${invoice.client}</div>
-        <div style="margin-bottom: 8px;"><strong>Titre :</strong> ${invoice.title}</div>
-        <div style="margin-bottom: 8px;"><strong>Montant :</strong> ${invoice.amount} €</div>
-        <div style="margin-bottom: 8px;"><strong>Status :</strong> ${invoice.paid ? 'Payée' : 'Non payée'}</div>
-      </div>
-    `,
-    corporate: (invoice, user) => `
-      <div style="font-family: 'Roboto', Arial, sans-serif; border: 4px solid ${user.brandColor || '#1E3A8A'}; border-radius: 18px; padding: 36px;">
-        <div style="background: ${user.brandColor || '#1E3A8A'}; color: white; padding: 18px 24px; border-radius: 12px 12px 0 0; margin-bottom: 24px; display: flex; align-items: center;">
-          <img src="${user.logo || ''}" style="width: 40px; height: 40px; margin-right: 16px; border-radius: 8px; background: white;" />
-          <span style="font-size: 22px; font-weight: bold;">${user.name || ''}</span>
-        </div>
-        <h2 style="color: ${user.brandColor || '#1E3A8A'}; margin-bottom: 18px;">Facture</h2>
-        <div style="margin-bottom: 8px;"><strong>Client :</strong> ${invoice.client}</div>
-        <div style="margin-bottom: 8px;"><strong>Titre :</strong> ${invoice.title}</div>
-        <div style="margin-bottom: 8px;"><strong>Montant :</strong> ${invoice.amount} €</div>
-        <div style="margin-bottom: 8px;"><strong>Status :</strong> ${invoice.paid ? 'Payée' : 'Non payée'}</div>
-      </div>
-    `,
-    fun: (invoice, user) => `
-      <div style="font-family: 'Comic Sans MS', cursive, sans-serif; padding: 36px; background: #fffbe7; border-radius: 24px; border: 2px dashed ${user.brandColor || '#f59e42'};">
-        <div style="display: flex; align-items: center; margin-bottom: 18px;">
-          <img src="${user.logo || ''}" style="width: 50px; height: 50px; margin-right: 14px; border-radius: 50%; border: 2px solid ${user.brandColor || '#f59e42'};" />
-          <span style="font-size: 22px; font-weight: bold; color: ${user.brandColor || '#f59e42'};">${user.name || ''}</span>
-        </div>
-        <h2 style="color: ${user.brandColor || '#f59e42'}; margin-bottom: 16px;">Facture 🎉</h2>
-        <div style="margin-bottom: 8px;"><strong>Client :</strong> ${invoice.client}</div>
-        <div style="margin-bottom: 8px;"><strong>Titre :</strong> ${invoice.title}</div>
-        <div style="margin-bottom: 8px;"><strong>Montant :</strong> ${invoice.amount} €</div>
-        <div style="margin-bottom: 8px;"><strong>Status :</strong> ${invoice.paid ? 'Payée' : 'Non payée'}</div>
-      </div>
-    `,
-    prominimal: (invoice, user) => {
-      // Calcul des totaux
-      const items = invoice.items || [];
-      const subtotal = items.reduce((sum, item) => {
-        const rate = parseFloat(item.rate.replace(',', '.')) || 0;
-        const qty = parseFloat(item.quantity.replace(',', '.')) || 0;
-        return sum + rate * qty;
-      }, 0);
-      const tax = 0; // Peut être adapté
-      const total = subtotal + tax;
-      return `
-      <div style="font-family: 'Inter', 'Arial', sans-serif; background: #faf9f6; color: #111; padding: 48px 32px; min-width: 600px;">
-        <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 32px;">
-          <div style="display: flex; align-items: center;">
-            ${user.logo ? `<img src='${user.logo}' style='width: 60px; height: 60px; object-fit: contain; margin-right: 24px; border-radius: 12px; background: #fff;' />` : ''}
-            <h1 style="font-size: 48px; font-weight: bold; margin: 0; letter-spacing: -2px;">Invoice</h1>
-          </div>
-          <div style="text-align: right;">
-            <div style="font-size: 16px; margin-bottom: 4px;">${new Date().toLocaleDateString()}</div>
-            <div style="font-size: 16px;"><b>Invoice No.</b> ${invoice.id}</div>
-          </div>
-        </div>
-        <hr style="margin: 24px 0; border: none; border-top: 1.5px solid #d6d6d6;" />
-        <div style="margin-bottom: 24px;">
-          <div style="font-weight: bold; margin-bottom: 4px;">Billed to:</div>
-          <div>${invoice.client || '-'}</div>
-        </div>
-        <hr style="margin: 24px 0; border: none; border-top: 1.5px solid #d6d6d6;" />
-        <table style="width: 100%; border-collapse: collapse; margin-bottom: 24px;">
-          <thead>
-            <tr>
-              <th style="text-align: left; padding: 8px 0; font-size: 15px;">Description</th>
-              <th style="text-align: right; padding: 8px 0; font-size: 15px;">Rate</th>
-              <th style="text-align: right; padding: 8px 0; font-size: 15px;">Qty</th>
-              <th style="text-align: right; padding: 8px 0; font-size: 15px;">Amount</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${items.map(item => `
-              <tr>
-                <td style="padding: 6px 0; border-top: 1px solid #e5e5e5;">${item.description || '-'}</td>
-                <td style="padding: 6px 0; border-top: 1px solid #e5e5e5; text-align: right;">${item.rate ? item.rate + ' €' : '-'}</td>
-                <td style="padding: 6px 0; border-top: 1px solid #e5e5e5; text-align: right;">${item.quantity || '-'}</td>
-                <td style="padding: 6px 0; border-top: 1px solid #e5e5e5; text-align: right;">${item.rate && item.quantity ? (parseFloat(item.rate.replace(',', '.')) * parseFloat(item.quantity.replace(',', '.'))).toFixed(2) + ' €' : '-'}</td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-        <div style="display: flex; flex-direction: column; align-items: flex-end; margin-bottom: 32px;">
-          <div style="font-size: 16px; margin-bottom: 4px;">Subtotal <span style="margin-left: 32px; font-weight: bold;">${subtotal.toFixed(2)} €</span></div>
-          <div style="font-size: 16px; margin-bottom: 4px;">Tax (0%) <span style="margin-left: 32px; font-weight: bold;">${tax.toFixed(2)} €</span></div>
-          <div style="font-size: 20px; font-weight: bold;">Total <span style="margin-left: 32px;">${total.toFixed(2)} €</span></div>
-        </div>
-        <hr style="margin: 24px 0; border: none; border-top: 1.5px solid #d6d6d6;" />
-        <div style="display: flex; justify-content: space-between; margin-top: 32px;">
-          <div>
-            <div style="font-weight: bold; margin-bottom: 4px;">Payment Information</div>
-            <div>${user.name || ''}</div>
-            <div>Bank: ${user.bank || 'N/A'}</div>
-            <div>Account No: ${user.account || 'N/A'}</div>
-          </div>
-          <div>
-            <div style="font-weight: bold; margin-bottom: 4px;">${invoice.client || '-'}</div>
-            <div>${user.address || ''}</div>
-            <div>${user.email || ''}</div>
-          </div>
-        </div>
-      </div>
-      `;
-    }
-  };
+  React.useEffect(() => {
+    (async () => {
+      const p = await AsyncStorage.getItem('userProfile');
+      if (p) setProfile(JSON.parse(p));
+      else setProfile({});
+    })();
+  }, []);
 
-  // Récupère le profil utilisateur depuis AsyncStorage
-  const getUserProfile = async () => {
-    try {
-      const json = await AsyncStorage.getItem('userProfile');
-      if (json) return JSON.parse(json);
-    } catch {}
-    return { name: '', siret: '', email: '', address: '', logo: '', brandColor: '#1E3A8A' }; // Added brandColor
-  };
-
-  // Ouvre le modal pour créer une nouvelle facture
   const openCreateModal = () => {
     setEditInvoice(null);
-    setForm({ title: '', amount: '', client: '', template: 'classic', items: [{ description: '', rate: '', quantity: '' }] });
-    setSelectedTemplate('classic');
+    setForm({ clientId: '', title: '', amount: '', template: 'classic', items: [{ description: '', rate: '', quantity: '' }] });
     setModalVisible(true);
   };
 
-  // Ouvre le modal pour éditer une facture
-  const openEditModal = (invoice: Invoice) => {
-    setEditInvoice(invoice);
-    setForm({ title: invoice.title, amount: invoice.amount, client: invoice.client, template: invoice.template || 'classic', items: invoice.items || [{ description: '', rate: '', quantity: '' }] });
-    setSelectedTemplate(invoice.template || 'classic');
-    setModalVisible(true);
-  };
-
-  // Calcul du montant total à partir des lignes de prestations
-  const calculateTotal = (items: InvoiceItem[]) => {
-    return items.reduce((sum, item) => {
-      const rate = parseFloat(item.rate.replace(',', '.')) || 0;
-      const qty = parseFloat(item.quantity.replace(',', '.')) || 0;
-      return sum + rate * qty;
-    }, 0).toFixed(2);
-  };
-
-  // Sauvegarde la facture (création ou édition)
   const saveInvoice = () => {
-    if (!form.title || !form.client) {
-      Alert.alert('All fields are required');
+    console.log('saveInvoice form:', form, 'editInvoice:', editInvoice);
+    if (!form.title || !form.clientId) {
+      Alert.alert('Tous les champs sont obligatoires');
       return;
     }
-    const total = calculateTotal(form.items);
     if (editInvoice) {
-      setInvoices(invoices.map(inv => inv.id === editInvoice.id ? { ...editInvoice, ...form, amount: total } : inv));
+      updateInvoice({ ...editInvoice, ...form });
     } else {
-      setInvoices([
-        ...invoices,
-        { id: Date.now().toString(), ...form, amount: total, paid: false },
-      ]);
+      addInvoice({ ...form, paid: false });
     }
     setModalVisible(false);
   };
 
-  // Supprime une facture
-  const deleteInvoice = (id: string) => {
-    Alert.alert('Delete Invoice', 'Are you sure?', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => setInvoices(invoices.filter(inv => inv.id !== id)) },
-    ]);
-  };
-
-  // Marque une facture comme payée/non payée
-  const togglePaid = (id: string) => {
-    setInvoices(invoices.map(inv => inv.id === id ? { ...inv, paid: !inv.paid } : inv));
-  };
-
-  // Génère un PDF pour une facture et propose de le partager/télécharger (expo-print)
-  const generatePDF = async (invoice: Invoice) => {
-    const userProfile = await getUserProfile();
-    let logoBase64 = '';
-    if (userProfile.logo) {
-      try {
-        const base64 = await FileSystem.readAsStringAsync(userProfile.logo, { encoding: FileSystem.EncodingType.Base64 });
-        logoBase64 = `data:image/png;base64,${base64}`;
-      } catch {}
-    }
-    const userProfileWithLogo = { ...userProfile, logo: logoBase64 };
-    const htmlContent = invoiceTemplates[invoice.template || 'classic'](invoice, userProfileWithLogo);
+  const handleDownload = async (invoice: Invoice) => {
+    setDownloadingId(invoice.id);
+    const client = clients.find((c: Client) => c.id === invoice.clientId);
+    const html = getInvoiceHTML(invoice, client, invoice.template, profile || {});
     try {
-      const { uri } = await Print.printToFileAsync({ html: htmlContent });
+      const { uri } = await Print.printToFileAsync({ html });
       await Sharing.shareAsync(uri);
     } catch (e) {
       Alert.alert('Erreur', 'La génération du PDF a échoué.');
     }
+    setDownloadingId(null);
+  };
+
+  const handleCreateClient = () => {
+    if (!clientForm.firstName || !clientForm.lastName || !clientForm.email) return;
+    const newClient = { ...clientForm };
+    addClient(newClient);
+    // Trouver l'id du client ajouté (le dernier de la liste)
+    setTimeout(() => {
+      const last = clients[clients.length - 1];
+      setForm(f => ({ ...f, clientId: last ? last.id : '' }));
+      setShowClientForm(false);
+      setClientForm({ firstName: '', lastName: '', company: '', email: '', phone: '', address: '' });
+    }, 100);
+  };
+
+  // Mapping des templates vers les images d'aperçu
+  const templateImages = {
+    classic: require('../assets/images/invoice-template-1.jpg'),
+    modern: require('../assets/images/invoice-template-2.jpg'),
+    minimal: require('../assets/images/invoice-template-3.jpg'),
+    corporate: require('../assets/images/invoice-template-4.jpg'),
+    fun: require('../assets/images/invoice-template-1.jpg'),
+    prominimal: require('../assets/images/invoice-template-2.jpg'),
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#F6F7FB', padding: 24, alignItems: 'center' }}>
-      <View style={{ width: '100%', maxWidth: 420, backgroundColor: 'white', borderRadius: 28, padding: 28, shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 2, marginTop: 56, minHeight: 600 }}>
-        {/* Onglets internes */}
-        <View style={{ flexDirection: 'row', justifyContent: 'center', marginBottom: 24 }}>
-          <TouchableOpacity onPress={() => setActiveTab('invoices')} style={{ marginRight: 32 }}>
-            <Text style={{ fontSize: 28, fontWeight: 'bold', color: activeTab === 'invoices' ? '#1E3A8A' : '#d1d5db', textDecorationLine: activeTab === 'invoices' ? 'underline' : 'none', textDecorationThickness: 4 }}>Invoices</Text>
-          </TouchableOpacity>
-          <TouchableOpacity onPress={() => setActiveTab('templates')}>
-            <Text style={{ fontSize: 28, fontWeight: 'bold', color: activeTab === 'templates' ? '#ef4444' : '#d1d5db', textDecorationLine: activeTab === 'templates' ? 'underline' : 'none', textDecorationThickness: 4 }}>Templates</Text>
-          </TouchableOpacity>
-        </View>
-        {/* Contenu selon l'onglet */}
-        {activeTab === 'invoices' ? (
-          <>
-            <Button title="Create Invoice" onPress={openCreateModal} color="#2563EB" />
-            <View style={{ marginTop: 32 }}>
-              {invoices.length === 0 ? (
-                <Text style={{ color: '#888', fontSize: 16 }}>No invoices yet.</Text>
-              ) : (
-                <FlatList
-                  data={invoices}
-                  keyExtractor={item => item.id}
-                  renderItem={({ item }) => (
-                    <View style={styles.invoiceItem}>
+    <View style={{ flex: 1, backgroundColor: '#f8f4f1', padding: 24, paddingTop: 40 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'center', marginBottom: 24 }}>
+        <TouchableOpacity onPress={() => setActiveTab('invoices')} style={{ marginRight: 32 }}>
+
+        </TouchableOpacity>
+      </View>
+      {activeTab === 'invoices' && (
+        <View style={{ alignItems: 'center', width: '100%' }}>
+          {/* Titre modernisé avec logo */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: 18 }}>
+            <FactoInvoiceIcon size={36} style={{ marginRight: 10 }} />
+            <Text style={{ color: '#3a3e46', fontSize: 32, fontWeight: 'bold', fontFamily: 'Delight', textAlign: 'center', letterSpacing: -1 }}>
+              Factures
+            </Text>
+          </View>
+          {/* Bouton modernisé */}
+          <View style={{ alignItems: 'center', marginBottom: 24 }}>
+            <TouchableOpacity onPress={openCreateModal} style={{ backgroundColor: '#111', borderRadius: 18, paddingVertical: 14, paddingHorizontal: 32 }}>
+              <Text style={{ color: 'white', fontWeight: 'bold', fontSize: 18, fontFamily: 'Delight' }}>Créer une facture</Text>
+            </TouchableOpacity>
+          </View>
+          {/* Liste des factures modernisée */}
+          <View style={{ marginTop: 32, width: '100%', maxWidth: 600 }}>
+            {invoices.length === 0 ? (
+              <Text style={{ color: '#888', fontSize: 16 }}>Aucune facture pour le moment.</Text>
+            ) : (
+              <FlatList
+                data={invoices}
+                keyExtractor={item => item.id}
+                renderItem={({ item }: { item: Invoice }) => {
+                  const client = clients.find((c: Client) => c.id === item.clientId);
+                  return (
+                    <View style={{ backgroundColor: '#eeeae7', borderRadius: 22, padding: 20, marginBottom: 24 }}>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.invoiceTitle}>{item.title}</Text>
-                        <Text style={styles.invoiceClient}>Client: {item.client}</Text>
-                        <Text style={styles.invoiceAmount}>Amount: {item.amount} €</Text>
-                        <Text style={{ color: item.paid ? '#22c55e' : '#f59e42', fontWeight: 'bold' }}>{item.paid ? 'Paid' : 'Unpaid'}</Text>
+                          <Text style={{ color: '#3a3e46', fontSize: 20, fontWeight: 'bold', fontFamily: 'Delight', marginBottom: 2 }}>{item.title}</Text>
+                          <Text style={{ color: '#6b6764', fontSize: 15, marginBottom: 2 }}>Client : {client ? `${client.firstName} ${client.lastName}` : '—'}</Text>
+                          <Text style={{ color: '#6b6764', fontSize: 17, fontWeight: 'bold', marginBottom: 2 }}>Montant : {item.amount} €</Text>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 2, marginTop: 2 }}>
+                            <InvoicePaidCheckbox paid={item.paid} onToggle={() => updateInvoice({ id: item.id, paid: !item.paid })} size={22} />
+                            <Text style={{ color: item.paid ? '#22c55e' : '#f59e42', fontWeight: 'bold', fontSize: 15, backgroundColor: item.paid ? '#e7fbe9' : '#fff7e6', borderRadius: 8, alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 2 }}>
+                              {item.paid ? 'Payée' : 'Non payée'}
+                            </Text>
+                          </View>
+                        <Text style={{ color: '#b0aca9', fontSize: 13, marginTop: 8 }}>Prestations :</Text>
+                        {item.items && item.items.map((it: InvoiceItem, idx: number) => (
+                          <Text key={idx} style={{ color: '#6b6764', fontSize: 13 }}>{it.description} - {it.rate}€/u x {it.quantity}</Text>
+                        ))}
+                        <Text style={{ color: '#b0aca9', fontSize: 13, marginTop: 8 }}>Template : {TEMPLATES.find(t => t.key === item.template)?.name || item.template}</Text>
                       </View>
-                      <View style={{ justifyContent: 'space-between', alignItems: 'flex-end' }}>
-                        <TouchableOpacity onPress={() => togglePaid(item.id)}>
-                          <Text style={{ color: item.paid ? '#22c55e' : '#f59e42', marginBottom: 8 }}>{item.paid ? 'Mark Unpaid' : 'Mark Paid'}</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity onPress={() => openEditModal(item)}>
-                          <Text style={{ color: '#2563EB', marginBottom: 8 }}>Edit</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity onPress={() => generatePDF(item)}>
-                          <Text style={{ color: '#2563EB', marginBottom: 8 }}>Télécharger en PDF</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity onPress={() => deleteInvoice(item.id)}>
-                          <Text style={{ color: '#ef4444' }}>Delete</Text>
-                        </TouchableOpacity>
+                        <View style={{ flexDirection: 'column', alignItems: 'flex-end', gap: 10, marginTop: 12 }}>
+                          <TouchableOpacity onPress={() => { setEditInvoice(item); setForm(item); setModalVisible(true); }} style={{ backgroundColor: '#f3f2f1', borderRadius: 50, padding: 8, marginBottom: 4 }}>
+                            <EditIcon color="#111" size={20} />
+                          </TouchableOpacity>
+                          <TouchableOpacity onPress={() => handleDownload(item)} disabled={downloadingId === item.id} style={{ backgroundColor: '#f3f2f1', borderRadius: 50, padding: 8, marginBottom: 4 }}>
+                            <DownloadIcon color="#111" size={20} />
+                          </TouchableOpacity>
+                          <TouchableOpacity onPress={() => { setPreviewHTML(getInvoiceHTML(item, client, item.template, profile || {})); setShowPreview(true); }} style={{ backgroundColor: '#f3f2f1', borderRadius: 50, padding: 8, marginBottom: 4 }}>
+                            <EyeIcon color="#111" size={20} />
+                          </TouchableOpacity>
+                          <TouchableOpacity onPress={() => setConfirmDeleteId(item.id)} style={{ backgroundColor: '#f3f2f1', borderRadius: 50, padding: 8 }}>
+                            <DeleteIcon color="#d32f2f" size={20} />
+                          </TouchableOpacity>
+                        </View>
                       </View>
                     </View>
-                  )}
-                  style={{ maxHeight: 520 }}
-                  contentContainerStyle={{ paddingBottom: 8 }}
-                  showsVerticalScrollIndicator={false}
-                />
-              )}
-            </View>
-          </>
-        ) : (
-          <TemplatesGallery />
-        )}
-      </View>
-      {/* Modal de création/édition */}
+                  );
+                }}
+                style={{ maxHeight: 520 }}
+                contentContainerStyle={{ paddingBottom: 8 }}
+                showsVerticalScrollIndicator={false}
+              />
+            )}
+          </View>
+        </View>
+      )}
       <Modal visible={modalVisible} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>{editInvoice ? 'Edit Invoice' : 'Create Invoice'}</Text>
-            <TextInput
-              placeholder="Title"
-              value={form.title}
-              onChangeText={v => setForm(f => ({ ...f, title: v }))}
-              style={styles.input}
-              placeholderTextColor="#888"
-            />
-            <TextInput
-              placeholder="Client"
-              value={form.client}
-              onChangeText={v => setForm(f => ({ ...f, client: v }))}
-              style={styles.input}
-              placeholderTextColor="#888"
-            />
-            <Text style={{ color: '#1E3A8A', marginBottom: 4, marginTop: 8 }}>Prestations</Text>
-            {form.items.map((item, idx) => (
-              <View key={idx} style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
+        <View style={[styles.modalOverlay, { justifyContent: 'center', alignItems: 'center' }]}>
+          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, width: '100%', justifyContent: 'center', alignItems: 'center' }}>
+            <View style={{ width: '92%', maxWidth: 420, backgroundColor: '#f8f4f1', borderRadius: 28, padding: 28, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 6 }}>
+              <ScrollView contentContainerStyle={{ paddingBottom: 8 }} keyboardShouldPersistTaps="handled">
+                <Text style={{ color: '#3a3e46', fontSize: 24, fontWeight: 'bold', fontFamily: 'Delight', marginBottom: 18, textAlign: 'center' }}>{editInvoice ? 'Éditer la facture' : 'Créer une facture'}</Text>
+                <Text style={{ color: '#3a3e46', marginBottom: 4, fontWeight: 'bold', fontSize: 15 }}>Titre</Text>
                 <TextInput
-                  placeholder="Description"
-                  value={item.description}
-                  onChangeText={v => {
-                    const newItems = [...form.items];
-                    newItems[idx].description = v;
-                    setForm(f => ({ ...f, items: newItems }));
-                  }}
-                  style={[styles.input, { flex: 2, marginRight: 4 }]}
-                  placeholderTextColor="#888"
+                  placeholder="Titre"
+                  value={form.title}
+                  onChangeText={v => setForm(f => ({ ...f, title: v }))}
+                  style={{ backgroundColor: '#f3f2f1', borderRadius: 12, padding: 14, marginBottom: 12, fontSize: 16, color: '#3a3e46', borderWidth: 1, borderColor: '#e0dcd7' }}
+                  placeholderTextColor="#b0aca9"
                 />
-                <TextInput
-                  placeholder="Tarif"
-                  value={item.rate}
-                  onChangeText={v => {
-                    const newItems = [...form.items];
-                    newItems[idx].rate = v;
-                    setForm(f => ({ ...f, items: newItems }));
-                  }}
-                  style={[styles.input, { flex: 1, marginRight: 4 }]}
-                  keyboardType="numeric"
-                  placeholderTextColor="#888"
-                />
-                <TextInput
-                  placeholder="Qté"
-                  value={item.quantity}
-                  onChangeText={v => {
-                    const newItems = [...form.items];
-                    newItems[idx].quantity = v;
-                    setForm(f => ({ ...f, items: newItems }));
-                  }}
-                  style={[styles.input, { flex: 1, marginRight: 4 }]}
-                  keyboardType="numeric"
-                  placeholderTextColor="#888"
-                />
-                <TouchableOpacity onPress={() => {
-                  const newItems = form.items.filter((_, i) => i !== idx);
-                  setForm(f => ({ ...f, items: newItems.length ? newItems : [{ description: '', rate: '', quantity: '' }] }));
-                }}>
-                  <Text style={{ color: '#ef4444', fontSize: 18, fontWeight: 'bold' }}>×</Text>
-                </TouchableOpacity>
-              </View>
-            ))}
-            <TouchableOpacity
-              onPress={() => setForm(f => ({ ...f, items: [...f.items, { description: '', rate: '', quantity: '' }] }))}
-              style={{ marginBottom: 12 }}
-            >
-              <Text style={{ color: '#2563EB', fontWeight: 'bold' }}>+ Ajouter une ligne</Text>
-            </TouchableOpacity>
-            <Text style={{ color: '#1E3A8A', marginBottom: 4, marginTop: 8 }}>Modèle de facture</Text>
-            <TouchableOpacity
-              style={{ backgroundColor: '#F6F7FB', borderRadius: 8, borderWidth: 1, borderColor: '#E5E7EB', padding: 12, marginBottom: 16 }}
-              onPress={() => setTemplateModalVisible(true)}
-              activeOpacity={0.7}
-            >
-              <Text style={{ color: '#1E3A8A', fontSize: 16 }}>
-                {form.template === 'modern' ? 'Moderne' : 'Classique'}
-              </Text>
-            </TouchableOpacity>
-            <Modal visible={templateModalVisible} transparent animationType="fade">
-              <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.18)', justifyContent: 'center', alignItems: 'center' }}>
-                <View style={{ backgroundColor: 'white', borderRadius: 18, padding: 24, minWidth: 220, alignItems: 'center' }}>
-                  <Text style={{ color: '#1E3A8A', fontWeight: 'bold', fontSize: 18, marginBottom: 16 }}>Choisir un modèle</Text>
-                  <TouchableOpacity
-                    style={{ padding: 12, borderRadius: 8, width: 160, backgroundColor: form.template === 'classic' ? '#2563EB' : '#F6F7FB', marginBottom: 10 }}
-                    onPress={() => { setForm(f => ({ ...f, template: 'classic' })); setSelectedTemplate('classic'); setTemplateModalVisible(false); }}
-                  >
-                    <Text style={{ color: form.template === 'classic' ? 'white' : '#1E3A8A', textAlign: 'center', fontSize: 16 }}>Classique</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={{ padding: 12, borderRadius: 8, width: 160, backgroundColor: form.template === 'modern' ? '#2563EB' : '#F6F7FB', marginBottom: 10 }}
-                    onPress={() => { setForm(f => ({ ...f, template: 'modern' })); setSelectedTemplate('modern'); setTemplateModalVisible(false); }}
-                  >
-                    <Text style={{ color: form.template === 'modern' ? 'white' : '#1E3A8A', textAlign: 'center', fontSize: 16 }}>Moderne</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={{ padding: 12, borderRadius: 8, width: 160, backgroundColor: form.template === 'minimal' ? '#2563EB' : '#F6F7FB', marginBottom: 10 }}
-                    onPress={() => { setForm(f => ({ ...f, template: 'minimal' })); setSelectedTemplate('minimal'); setTemplateModalVisible(false); }}
-                  >
-                    <Text style={{ color: form.template === 'minimal' ? 'white' : '#1E3A8A', textAlign: 'center', fontSize: 16 }}>Minimaliste</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={{ padding: 12, borderRadius: 8, width: 160, backgroundColor: form.template === 'corporate' ? '#2563EB' : '#F6F7FB', marginBottom: 10 }}
-                    onPress={() => { setForm(f => ({ ...f, template: 'corporate' })); setSelectedTemplate('corporate'); setTemplateModalVisible(false); }}
-                  >
-                    <Text style={{ color: form.template === 'corporate' ? 'white' : '#1E3A8A', textAlign: 'center', fontSize: 16 }}>Corporate</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={{ padding: 12, borderRadius: 8, width: 160, backgroundColor: form.template === 'fun' ? '#2563EB' : '#F6F7FB' }}
-                    onPress={() => { setForm(f => ({ ...f, template: 'fun' })); setSelectedTemplate('fun'); setTemplateModalVisible(false); }}
-                  >
-                    <Text style={{ color: form.template === 'fun' ? 'white' : '#1E3A8A', textAlign: 'center', fontSize: 16 }}>Fun</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={{ padding: 12, borderRadius: 8, width: 160, backgroundColor: form.template === 'prominimal' ? '#2563EB' : '#F6F7FB', marginBottom: 10 }}
-                    onPress={() => { setForm(f => ({ ...f, template: 'prominimal' })); setSelectedTemplate('prominimal'); setTemplateModalVisible(false); }}
-                  >
-                    <Text style={{ color: form.template === 'prominimal' ? 'white' : '#1E3A8A', textAlign: 'center', fontSize: 16 }}>Pro Minimal</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity onPress={() => setTemplateModalVisible(false)} style={{ marginTop: 18 }}>
-                    <Text style={{ color: '#888', fontSize: 15 }}>Annuler</Text>
+                <Text style={{ color: '#3a3e46', marginBottom: 4, fontWeight: 'bold', fontSize: 15 }}>Client</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
+                  <View style={{ flex: 1, backgroundColor: '#f3f2f1', borderRadius: 12, borderWidth: 1, borderColor: '#e0dcd7', marginRight: 6, minHeight: 44, justifyContent: 'center' }}>
+                    <Picker
+                      selectedValue={form.clientId}
+                      onValueChange={v => setForm(f => ({ ...f, clientId: v }))}
+                      style={{ height: 44, minHeight: 44, color: '#3a3e46', fontSize: 16 }}
+                      itemStyle={{ height: 44, minHeight: 44, color: '#3a3e46', fontSize: 16 }}
+                    >
+                      <Picker.Item label="Sélectionner un client" value="" />
+                      {clients.map((c: Client) => (
+                        <Picker.Item key={c.id} label={`${c.firstName} ${c.lastName}`} value={c.id} />
+                      ))}
+                    </Picker>
+                  </View>
+                  <TouchableOpacity onPress={() => setShowClientForm(v => !v)} style={{ backgroundColor: '#111', borderRadius: 12, paddingVertical: 8, paddingHorizontal: 14, marginLeft: 4 }}>
+                    <Text style={{ color: 'white', fontWeight: 'bold', fontSize: 13 }}>Créer un client</Text>
                   </TouchableOpacity>
                 </View>
+                {showClientForm && (
+                  <View style={{ backgroundColor: '#f3f2f1', borderRadius: 16, padding: 12, marginBottom: 12, borderWidth: 1, borderColor: '#e0dcd7' }}>
+                    <TextInput placeholder="Prénom" value={clientForm.firstName} onChangeText={v => setClientForm(f => ({ ...f, firstName: v }))} style={{ backgroundColor: '#fff', borderRadius: 10, padding: 10, marginBottom: 8, borderWidth: 1, borderColor: '#e0dcd7', color: '#3a3e46', fontSize: 16 }} placeholderTextColor="#b0aca9" />
+                    <TextInput placeholder="Nom de famille" value={clientForm.lastName} onChangeText={v => setClientForm(f => ({ ...f, lastName: v }))} style={{ backgroundColor: '#fff', borderRadius: 10, padding: 10, marginBottom: 8, borderWidth: 1, borderColor: '#e0dcd7', color: '#3a3e46', fontSize: 16 }} placeholderTextColor="#b0aca9" />
+                    <TextInput placeholder="Société (optionnel)" value={clientForm.company} onChangeText={v => setClientForm(f => ({ ...f, company: v }))} style={{ backgroundColor: '#fff', borderRadius: 10, padding: 10, marginBottom: 8, borderWidth: 1, borderColor: '#e0dcd7', color: '#3a3e46', fontSize: 16 }} placeholderTextColor="#b0aca9" />
+                    <TextInput placeholder="Email" value={clientForm.email} onChangeText={v => setClientForm(f => ({ ...f, email: v }))} style={{ backgroundColor: '#fff', borderRadius: 10, padding: 10, marginBottom: 8, borderWidth: 1, borderColor: '#e0dcd7', color: '#3a3e46', fontSize: 16 }} placeholderTextColor="#b0aca9" keyboardType="email-address" />
+                    <TextInput placeholder="Téléphone (optionnel)" value={clientForm.phone} onChangeText={v => setClientForm(f => ({ ...f, phone: v }))} style={{ backgroundColor: '#fff', borderRadius: 10, padding: 10, marginBottom: 8, borderWidth: 1, borderColor: '#e0dcd7', color: '#3a3e46', fontSize: 16 }} placeholderTextColor="#b0aca9" keyboardType="phone-pad" />
+                    <TextInput placeholder="Adresse" value={clientForm.address} onChangeText={v => setClientForm(f => ({ ...f, address: v }))} style={{ backgroundColor: '#fff', borderRadius: 10, padding: 10, marginBottom: 8, borderWidth: 1, borderColor: '#e0dcd7', color: '#3a3e46', fontSize: 16 }} placeholderTextColor="#b0aca9" />
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
+                      <Button title="Annuler" onPress={() => setShowClientForm(false)} color="#888" />
+                      <Button title="Ajouter" onPress={handleCreateClient} color="#111" />
+                    </View>
+                  </View>
+                )}
+                <Text style={{ color: '#3a3e46', marginBottom: 4, fontWeight: 'bold', fontSize: 15 }}>Montant (€)</Text>
+                <TextInput
+                  placeholder="Montant (€)"
+                  value={form.amount}
+                  onChangeText={v => setForm(f => ({ ...f, amount: v }))}
+                  style={{ backgroundColor: '#f3f2f1', borderRadius: 12, padding: 14, marginBottom: 12, fontSize: 16, color: '#3a3e46', borderWidth: 1, borderColor: '#e0dcd7' }}
+                  placeholderTextColor="#b0aca9"
+                  keyboardType="numeric"
+                />
+                <Text style={{ color: '#3a3e46', marginBottom: 4, fontWeight: 'bold', fontSize: 15 }}>Prestations</Text>
+                {form.items.map((item, idx) => (
+                  <View key={idx} style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
+                    <TextInput
+                      placeholder="Description"
+                      value={item.description}
+                      onChangeText={v => {
+                        const newItems = [...form.items];
+                        newItems[idx].description = v;
+                        setForm(f => ({ ...f, items: newItems }));
+                      }}
+                      style={{ backgroundColor: '#f3f2f1', borderRadius: 12, padding: 10, flex: 2, marginRight: 2, borderWidth: 1, borderColor: '#e0dcd7', color: '#3a3e46', fontSize: 16 }}
+                      placeholderTextColor="#b0aca9"
+                    />
+                    <TextInput
+                      placeholder="Tarif"
+                      value={item.rate}
+                      onChangeText={v => {
+                        const newItems = [...form.items];
+                        newItems[idx].rate = v;
+                        setForm(f => ({ ...f, items: newItems }));
+                      }}
+                      style={{ backgroundColor: '#f3f2f1', borderRadius: 12, padding: 10, flex: 1, marginRight: 2, borderWidth: 1, borderColor: '#e0dcd7', color: '#3a3e46', fontSize: 16 }}
+                      keyboardType="numeric"
+                      placeholderTextColor="#b0aca9"
+                    />
+                    <TextInput
+                      placeholder="Qté"
+                      value={item.quantity}
+                      onChangeText={v => {
+                        const newItems = [...form.items];
+                        newItems[idx].quantity = v;
+                        setForm(f => ({ ...f, items: newItems }));
+                      }}
+                      style={{ backgroundColor: '#f3f2f1', borderRadius: 12, padding: 10, flex: 1, marginRight: 2, borderWidth: 1, borderColor: '#e0dcd7', color: '#3a3e46', fontSize: 16 }}
+                      keyboardType="numeric"
+                      placeholderTextColor="#b0aca9"
+                    />
+                    <TouchableOpacity onPress={() => {
+                      const newItems = form.items.filter((_, i) => i !== idx);
+                      setForm(f => ({ ...f, items: newItems.length ? newItems : [{ description: '', rate: '', quantity: '' }] }));
+                    }}>
+                      <Text style={{ color: '#ef4444', fontSize: 20, fontWeight: 'bold', marginLeft: 4 }}>×</Text>
+                    </TouchableOpacity>
+                  </View>
+                ))}
+                <TouchableOpacity
+                  onPress={() => setForm(f => ({ ...f, items: [...f.items, { description: '', rate: '', quantity: '' }] }))}
+                  style={{ marginBottom: 12, alignSelf: 'flex-start', backgroundColor: '#111', borderRadius: 10, paddingVertical: 6, paddingHorizontal: 14 }}
+                >
+                  <Text style={{ color: 'white', fontWeight: 'bold', fontSize: 15 }}>+ Ajouter une ligne</Text>
+                </TouchableOpacity>
+                <Text style={{ color: '#3a3e46', marginBottom: 4, fontWeight: 'bold', fontSize: 15 }}>Modèle de facture</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+                  <View style={{ flex: 1, backgroundColor: '#f3f2f1', borderRadius: 12, borderWidth: 1, borderColor: '#e0dcd7', minHeight: 44, justifyContent: 'center' }}>
+                    <Picker
+                      selectedValue={form.template}
+                      onValueChange={v => setForm(f => ({ ...f, template: v }))}
+                      style={{ height: 44, minHeight: 44, color: '#3a3e46', fontSize: 16 }}
+                      itemStyle={{ height: 44, minHeight: 44, color: '#3a3e46', fontSize: 16 }}
+                    >
+                      {TEMPLATES.map(tpl => (
+                        <Picker.Item key={tpl.key} label={tpl.name} value={tpl.key} />
+                      ))}
+                    </Picker>
+                  </View>
+                  <TouchableOpacity onPress={() => setShowTemplatePreview(true)} style={{ marginLeft: 8, padding: 6, backgroundColor: '#f3f2f1', borderRadius: 50 }}>
+                    <EyeIcon color="#111" size={22} />
+                  </TouchableOpacity>
+                </View>
+                {/* Aperçu du template en plein écran */}
+                <Modal visible={showTemplatePreview} transparent animationType="fade">
+                  <TouchableOpacity style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.95)', justifyContent: 'center', alignItems: 'center' }} onPress={() => setShowTemplatePreview(false)}>
+                    <Image
+                      source={templateImages[form.template as keyof typeof templateImages]}
+                      style={{ width: '90%', height: '80%', borderRadius: 18, resizeMode: 'contain', backgroundColor: 'white', shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } }}
+                    />
+                  </TouchableOpacity>
+                </Modal>
+              </ScrollView>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 16 }}>
+                <TouchableOpacity onPress={() => setModalVisible(false)} style={{ backgroundColor: '#E5E7EB', borderRadius: 14, paddingVertical: 12, paddingHorizontal: 28, flex: 1, marginRight: 8, alignItems: 'center', shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}>
+                  <Text style={{ color: '#888', fontWeight: 'bold', fontSize: 16 }}>Annuler</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={saveInvoice} style={{ backgroundColor: '#111', borderRadius: 14, paddingVertical: 12, paddingHorizontal: 28, flex: 1, marginLeft: 8, alignItems: 'center', shadowColor: '#5090fe', shadowOpacity: 0.10, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}>
+                  <Text style={{ color: 'white', fontWeight: 'bold', fontSize: 16 }}> {editInvoice ? 'Enregistrer' : 'Créer'} </Text>
+                </TouchableOpacity>
               </View>
-            </Modal>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 16 }}>
-              <Button title="Cancel" onPress={() => setModalVisible(false)} color="#888" />
-              <Button title={editInvoice ? 'Save' : 'Create'} onPress={saveInvoice} color="#2563EB" />
+            </View>
+          </KeyboardAvoidingView>
+        </View>
+      </Modal>
+      {/* Aperçu HTML de la facture en modal plein écran */}
+      <Modal visible={showPreview} transparent animationType="fade">
+        <TouchableOpacity style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.95)' }} onPress={() => setShowPreview(false)} activeOpacity={1}>
+          <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 16 }}>
+            <View style={{ width: '100%', height: '90%', backgroundColor: 'white', borderRadius: 18, overflow: 'hidden' }}>
+              <WebView
+                originWhitelist={['*']}
+                source={{ html: previewHTML }}
+                style={{ flex: 1, borderRadius: 18 }}
+                showsVerticalScrollIndicator={false}
+                showsHorizontalScrollIndicator={false}
+              />
+            </View>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+      {/* Modal de confirmation suppression */}
+      <Modal visible={!!confirmDeleteId} transparent animationType="fade">
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.18)', justifyContent: 'center', alignItems: 'center' }}>
+          <View style={{ width: '90%', maxWidth: 340, backgroundColor: '#fff', borderRadius: 24, padding: 28, alignItems: 'center', shadowColor: '#000', shadowOpacity: 0.10, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 8 }}>
+            <FactoInvoiceIcon size={48} style={{ marginBottom: 12 }} />
+            <Text style={{ color: '#3a3e46', fontSize: 20, fontWeight: 'bold', fontFamily: 'Delight', textAlign: 'center', marginBottom: 12 }}>
+              Êtes-vous sûr de vouloir supprimer cette facture ?
+            </Text>
+            <View style={{ flexDirection: 'row', justifyContent: 'center', marginTop: 8 }}>
+              <TouchableOpacity onPress={() => setConfirmDeleteId(null)} style={{ backgroundColor: '#E5E7EB', borderRadius: 14, paddingVertical: 12, paddingHorizontal: 28, marginRight: 8, alignItems: 'center', shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}>
+                <Text style={{ color: '#888', fontWeight: 'bold', fontSize: 16 }}>Annuler</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => { if (confirmDeleteId) { deleteInvoice(confirmDeleteId); setConfirmDeleteId(null); } }} style={{ backgroundColor: '#ef4444', borderRadius: 14, paddingVertical: 12, paddingHorizontal: 28, marginLeft: 8, alignItems: 'center', shadowColor: '#d32f2f', shadowOpacity: 0.10, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}>
+                <Text style={{ color: 'white', fontWeight: 'bold', fontSize: 16 }}>Supprimer</Text>
+              </TouchableOpacity>
             </View>
           </View>
         </View>

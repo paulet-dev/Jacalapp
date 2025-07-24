@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "ViralClub",
-    "slug": "ViralClub",
+    "name": "ZenVoice",
+    "slug": "ZenVoice",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "viralclub",
+    "scheme": "zenvoice",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {
