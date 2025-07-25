@@ -10,7 +10,6 @@ export default function ProfileScreen() {
   const [email, setEmail] = React.useState('');
   const [address, setAddress] = React.useState('');
   const [logo, setLogo] = React.useState<string | null>(null);
-  const [brandColor, setBrandColor] = React.useState('#2563EB');
   const [isLoading, setIsLoading] = React.useState(true);
 
   // Chargement du profil au démarrage
@@ -25,7 +24,7 @@ export default function ProfileScreen() {
           setEmail(profile.email || '');
           setAddress(profile.address || '');
           setLogo(profile.logo || null);
-          setBrandColor(profile.brandColor || '#2563EB');
+          // brandColor supprimé
         } catch (e) {
           // ignore
         }
@@ -37,10 +36,10 @@ export default function ProfileScreen() {
   // Sauvegarde automatique du profil (sauf au chargement initial)
   React.useEffect(() => {
     if (!isLoading) {
-      const profile = { name, siret, email, address, logo, brandColor };
+      const profile = { name, siret, email, address, logo };
       AsyncStorage.setItem('userProfile', JSON.stringify(profile));
     }
-  }, [name, siret, email, address, logo, brandColor, isLoading]);
+  }, [name, siret, email, address, logo, isLoading]);
 
   // Fonction pour choisir un logo
   const pickLogo = async () => {
@@ -57,7 +56,7 @@ export default function ProfileScreen() {
 
   // Fonction de sauvegarde du profil
   const saveProfile = async () => {
-    const profile = { name, siret, email, address, logo, brandColor };
+    const profile = { name, siret, email, address, logo };
     await AsyncStorage.setItem('userProfile', JSON.stringify(profile));
     alert('Profil sauvegardé !');
   };
@@ -85,33 +84,17 @@ export default function ProfileScreen() {
             <TextInput style={{ backgroundColor: '#fff', marginBottom: 12, borderRadius: 10, padding: 12, borderWidth: 1, borderColor: '#e0dcd7', color: '#3a3e46', fontSize: 16 }} value={email} onChangeText={setEmail} placeholderTextColor="#b0aca9" />
             <Text style={{ color: '#3a3e46', marginBottom: 4, fontWeight: 'bold', fontSize: 15, marginLeft: 4 }}>Adresse</Text>
             <TextInput style={{ backgroundColor: '#fff', marginBottom: 12, borderRadius: 10, padding: 12, borderWidth: 1, borderColor: '#e0dcd7', color: '#3a3e46', fontSize: 16 }} value={address} onChangeText={setAddress} placeholderTextColor="#b0aca9" />
-            {/* Ligne Logo + Couleur de marque */}
-            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16, gap: 16 }}>
+            {/* Ligne Logo (supprimer Couleur de marque) */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}>
               {/* Bloc Logo */}
-              <View style={{ flex: 1, alignItems: 'center' }}>
+              <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
                 <Text style={{ color: '#3a3e46', marginBottom: 4, fontWeight: 'bold', fontSize: 15 }}>Logo</Text>
                 {logo ? (
-                  <Image source={{ uri: logo }} style={{ width: 60, height: 60, borderRadius: 12, marginBottom: 6 }} />
+                  <Image source={{ uri: logo }} style={{ width: 100, height: 100, borderRadius: 18, marginBottom: 6 }} />
                 ) : null}
                 <TouchableOpacity onPress={pickLogo} style={{ backgroundColor: '#111', borderRadius: 10, paddingVertical: 8, paddingHorizontal: 18, alignItems: 'center', marginBottom: 0, marginTop: 2 }}>
                   <Text style={{ color: 'white', fontWeight: 'bold', fontSize: 14 }}>{logo ? 'Changer' : 'Choisir'}</Text>
                 </TouchableOpacity>
-              </View>
-              {/* Bloc Couleur de marque */}
-              <View style={{ flex: 1, alignItems: 'center' }}>
-                <Text style={{ color: '#3a3e46', marginBottom: 4, fontWeight: 'bold', fontSize: 15 }}>Couleur de marque</Text>
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <TextInput
-                    style={{ backgroundColor: '#fff', borderRadius: 10, padding: 12, width: 100, marginRight: 8, borderWidth: 1, borderColor: '#e0dcd7', color: '#3a3e46', fontSize: 16 }}
-                    value={brandColor}
-                    onChangeText={setBrandColor}
-                    placeholder="#2563EB"
-                    maxLength={9}
-                    autoCapitalize="none"
-                    placeholderTextColor="#b0aca9"
-                  />
-                  <View style={{ width: 32, height: 32, borderRadius: 8, backgroundColor: brandColor, borderWidth: 1, borderColor: '#E5E7EB' }} />
-                </View>
               </View>
             </View>
             <TouchableOpacity onPress={saveProfile} style={{ backgroundColor: '#111', borderRadius: 14, paddingVertical: 12, paddingHorizontal: 28, alignItems: 'center', marginTop: 8, alignSelf: 'center' }}>

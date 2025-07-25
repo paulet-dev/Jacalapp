@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Picker } from '@react-native-picker/picker';
+import * as FileSystem from 'expo-file-system';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import React, { useContext, useState } from 'react';
@@ -17,12 +18,23 @@ const TEMPLATES = [
   { key: 'classic', name: 'Classique' },
   { key: 'modern', name: 'Moderne' },
   { key: 'minimal', name: 'Minimaliste' },
-  { key: 'corporate', name: 'Corporate' },
-  { key: 'fun', name: 'Fun' },
-  { key: 'prominimal', name: 'Pro Minimal' },
 ];
 
-function getInvoiceHTML(invoice: Invoice, client: Client | undefined, templateKey: string, profile: any) {
+async function getLogoTag(profile: any) {
+  if (!profile.logo) return '';
+  let logoSrc = profile.logo;
+  if (logoSrc.startsWith('file://')) {
+    try {
+      const base64 = await FileSystem.readAsStringAsync(logoSrc, { encoding: FileSystem.EncodingType.Base64 });
+      return `<img src='data:image/png;base64,${base64}' style='width: 100px; height: 100px; border-radius: 18px; object-fit: cover; margin-bottom: 8px;' />`;
+    } catch (e) {
+      return '';
+    }
+  }
+  return `<img src='${logoSrc}' style='width: 100px; height: 100px; border-radius: 18px; object-fit: cover; margin-bottom: 8px;' />`;
+}
+
+async function getInvoiceHTML(invoice: Invoice, client: Client | undefined, templateKey: string, profile: any) {
   const itemsRows = invoice.items.map((item: InvoiceItem) => `
     <tr>
       <td style="padding: 8px 4px; border-bottom: 1px solid #222;">${item.description}</td>
@@ -35,135 +47,233 @@ function getInvoiceHTML(invoice: Invoice, client: Client | undefined, templateKe
   const tax = subtotal * 0.05; // 5% for modern, 0 for classic
   const discount = templateKey === 'modern' ? subtotal * 0.1 : 0;
   const total = subtotal + (templateKey === 'modern' ? tax : 0) - discount;
-  const logoTag = profile.logo && !profile.logo.startsWith('file://')
-    ? `<img src='${profile.logo}' style='width: 60px; height: 60px; border-radius: 12px; object-fit: cover; margin-bottom: 8px;' />`
-    : '';
+  const logoTag = await getLogoTag(profile);
 
   if (templateKey === 'modern') {
-    // MODERN STYLE (invoice-template-2.jpg)
+    // MODERN STYLE (nouveau look épuré et coloré)
     return `
-      <div style="font-family: 'Segoe UI', Arial, sans-serif; background: #faf8f3; padding: 32px; border-radius: 24px; max-width: 900px; margin: auto; color: #111;">
-        <div style="display: flex; justify-content: space-between; align-items: flex-start;">
-          <div style="flex: 1; max-width: 320px; margin-right: 32px;">
-            <div style="display: flex; align-items: center; margin-bottom: 18px;">
-              <div style="margin-right: 12px;">
-                ${logoTag ? `<div style='background: #fff; border: 2px solid #111; border-radius: 8px; width: 64px; height: 64px; display: flex; align-items: center; justify-content: center;'>${logoTag}</div>` : `<div style='background: #111; color: #fff; width: 64px; height: 64px; display: flex; align-items: center; justify-content: center; font-size: 32px; font-weight: bold; border-radius: 8px;'>${profile.name ? profile.name[0] : 'M'}</div>`}
+      <link href="https://fonts.googleapis.com/css2?family=Delight&display=swap" rel="stylesheet">
+      <div style="font-family: 'Segoe UI', Arial, sans-serif; background: linear-gradient(90deg, #e0e7ff 0%, #f8fafc 100%); padding: 0; border-radius: 32px; max-width: 900px; margin: 40px auto; color: #222; overflow: hidden;">
+        <div style="display: flex;">
+          <div style="background: #2563EB; width: 32px; min-height: 100%;"></div>
+          <div style="flex: 1; padding: 40px 48px 32px 48px;">
+            <div style="display: flex; align-items: center; margin-bottom: 32px;">
+              ${logoTag ? `<div style='background: #fff; border-radius: 12px; width: 72px; height: 72px; display: flex; align-items: center; justify-content: center; margin-right: 18px;'>${logoTag}</div>` : ''}
+              <div>
+                <div style="font-size: 38px; font-weight: bold; color: #2563EB; letter-spacing: -1px; font-family: 'Delight', Arial, sans-serif;">FACTURE</div>
+                <div style="font-size: 16px; color: #444; font-weight: 500;">N° ${invoice.id || ''} — ${new Date().toLocaleDateString()}</div>
               </div>
-              <div style="font-size: 13px; color: #222;">Quality is Our Priority.</div>
             </div>
-            <div style="font-size: 28px; font-weight: bold; margin-bottom: 8px;">Invoice to :</div>
-            <div style="font-size: 20px; font-weight: bold; margin-bottom: 2px;">${client ? client.firstName + ' ' + client.lastName : ''}</div>
-            <div style="font-size: 13px; color: #222; margin-bottom: 2px;">${client?.company || ''}</div>
-            <div style="font-size: 13px; color: #222; margin-bottom: 2px;">${client?.address || ''}</div>
-            <div style="font-size: 13px; color: #222; margin-bottom: 2px;">Invoice no. <b>${invoice.id || ''}</b></div>
-            <div style="font-size: 13px; color: #222; margin-bottom: 2px;">Date: ${new Date().toLocaleDateString()}</div>
-            <div style="font-size: 13px; color: #222; margin-bottom: 2px;">Status: <b>Pending Payment</b></div>
-            <div style="font-size: 13px; color: #222; margin-bottom: 2px;">Total Due:</div>
-            <div style="font-size: 28px; font-weight: bold; color: #111; margin-bottom: 8px;">${total.toFixed(2)} €</div>
-            <div style="font-size: 13px; color: #222; margin-bottom: 2px;">Payment Method:</div>
-            <div style="font-size: 13px; color: #222; margin-bottom: 2px;">Card Payment<br>Visa / MasterCard</div>
-            <div style="font-size: 13px; color: #222; margin-bottom: 2px;">Paypal<br>${profile.email || ''}</div>
-          </div>
-          <div style="flex: 2;">
-            <div style="text-align: right; font-size: 38px; font-weight: bold; margin-bottom: 12px; letter-spacing: 2px;">INVOICE</div>
-            <table style="width: 100%; border-collapse: collapse; margin-bottom: 0;">
+            <div style="display: flex; justify-content: space-between; margin-bottom: 32px;">
+              <div>
+                <div style="font-size: 18px; font-weight: bold; margin-bottom: 6px; color: #222; font-family: 'Delight', Arial, sans-serif;">Facturé à :</div>
+                <div style="font-size: 16px; font-weight: 500; color: #2563EB; margin-bottom: 2px;">${client ? client.firstName + ' ' + client.lastName : ''}</div>
+                <div style="font-size: 14px; color: #444; margin-bottom: 2px;">${client?.company || ''}</div>
+                <div style="font-size: 14px; color: #444; margin-bottom: 2px;">${client?.address || ''}</div>
+              </div>
+              <div style="text-align: right;">
+                <div style="font-size: 15px; color: #444; margin-bottom: 2px;">Email : ${client?.email || ''}</div>
+                <div style="font-size: 15px; color: #444; margin-bottom: 2px;">Téléphone : ${client?.phone || ''}</div>
+              </div>
+            </div>
+            <table style="width: 100%; border-collapse: separate; border-spacing: 0 8px; margin-bottom: 32px;">
               <thead>
-                <tr style="background: #111; color: #fff;">
-                  <th style="text-align: left; padding: 10px 6px; font-size: 15px;">ITEM DETAILS</th>
-                  <th style="text-align: center; padding: 10px 6px; font-size: 15px;">QTY</th>
-                  <th style="text-align: right; padding: 10px 6px; font-size: 15px;">PRICE</th>
-                  <th style="text-align: right; padding: 10px 6px; font-size: 15px;">AMOUNT</th>
+                <tr style="background: #2563EB; color: #fff;">
+                  <th style="text-align: left; padding: 12px 8px; font-size: 16px; border-radius: 8px 0 0 8px; font-family: 'Delight', Arial, sans-serif;">Prestation</th>
+                  <th style="text-align: center; padding: 12px 8px; font-size: 16px; font-family: 'Delight', Arial, sans-serif;">Qté</th>
+                  <th style="text-align: right; padding: 12px 8px; font-size: 16px; font-family: 'Delight', Arial, sans-serif;">Tarif</th>
+                  <th style="text-align: right; padding: 12px 8px; font-size: 16px; border-radius: 0 8px 8px 0; font-family: 'Delight', Arial, sans-serif;">Montant</th>
                 </tr>
               </thead>
               <tbody>
-                ${itemsRows}
+                ${invoice.items.map((item: InvoiceItem) => `
+                  <tr style="background: #fff; box-shadow: 0 2px 8px rgba(99,102,241,0.06);">
+                    <td style="padding: 10px 8px; border-radius: 8px 0 0 8px;">${item.description}</td>
+                    <td style="padding: 10px 8px; text-align: center;">${item.quantity}</td>
+                    <td style="padding: 10px 8px; text-align: right;">${item.rate} €</td>
+                    <td style="padding: 10px 8px; text-align: right; border-radius: 0 8px 8px 0; font-weight: bold;">${parseFloat(item.rate || '0') * parseFloat(item.quantity || '0')} €</td>
+                  </tr>
+                `).join('')}
               </tbody>
             </table>
-            <div style="display: flex; justify-content: flex-end; margin-top: 0;">
-              <div style="background: #111; color: #fff; padding: 18px 24px; border-radius: 0 0 8px 8px; min-width: 220px; margin-top: 0;">
-                <div style="display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 15px;"><span>Sub-Total</span><span>${subtotal.toFixed(2)} €</span></div>
-                <div style="display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 15px;"><span>Tax [5%]</span><span>${tax.toFixed(2)} €</span></div>
-                <div style="display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 15px;"><span>Discount [10%]</span><span>${discount.toFixed(2)} €</span></div>
-                <div style="display: flex; justify-content: space-between; font-size: 22px; font-weight: bold; margin-top: 10px;"><span>TOTAL</span><span>${total.toFixed(2)} €</span></div>
+            <div style="display: flex; justify-content: flex-end; margin-bottom: 32px;">
+              <div style="background: #6366f1; color: #fff; padding: 24px 36px; border-radius: 18px; min-width: 260px;">
+                <div style="display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 17px;"><span>Sous-total</span><span>${subtotal.toFixed(2)} €</span></div>
+                <div style="display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 17px;"><span>TVA [0%]</span><span>0.00 €</span></div>
+                <div style="display: flex; justify-content: space-between; font-size: 26px; font-weight: bold; margin-top: 16px;"><span>TOTAL</span><span>${subtotal.toFixed(2)} €</span></div>
               </div>
             </div>
-            <div style="margin-top: 32px; border: 1px solid #222; border-radius: 6px; padding: 16px; background: #fff;">
-              <div style="font-weight: bold; margin-bottom: 6px;">Terms & Conditions</div>
-              <div style="font-size: 13px; color: #222; margin-bottom: 6px;">Merci pour votre confiance !</div>
-              <div style="font-size: 13px; color: #222;">Toutes les prestations sont dues à réception de la facture.</div>
+            <div style="margin-bottom: 32px;">
+              <div style="font-weight: bold; margin-bottom: 6px; color: #222;">Conditions & Paiement</div>
+              <div style="font-size: 15px; color: #444; margin-bottom: 6px;">Merci pour votre confiance !</div>
+              <div style="font-size: 15px; color: #444;">Toutes les prestations sont dues à réception de la facture.</div>
+              <div style="font-size: 15px; color: #444; margin-top: 8px;">Paiement par carte bancaire, virement ou Paypal : <b>${profile.email || ''}</b></div>
             </div>
-            <div style="margin-top: 32px; display: flex; align-items: center;">
-              <div style="font-size: 18px; font-weight: bold; margin-right: 18px;">${profile.name || ''}</div>
-              <div style="font-size: 13px; color: #222;">${profile.siret ? 'SIRET : ' + profile.siret : ''}</div>
+            <div style="display: flex; align-items: center; margin-bottom: 8px;">
+              <div style="font-size: 20px; font-weight: bold; color: #2563EB; margin-right: 18px;">${profile.name || ''}</div>
+              <div style="font-size: 15px; color: #444;">${profile.siret ? 'SIRET : ' + profile.siret : ''}</div>
             </div>
+            <div style="font-size: 15px; color: #2563EB;">${profile.address || ''} | ${profile.email || ''}</div>
           </div>
-        </div>
-        <div style="margin-top: 32px; font-size: 13px; color: #fff; background: #111; padding: 10px 18px; border-radius: 6px; text-align: center;">
-          ${profile.address || ''} | ${profile.email || ''}
         </div>
       </div>
     `;
   }
 
-  // CLASSIC STYLE (invoice-template-1.jpg, default)
-  return `
-    <div style="font-family: 'Segoe UI', Arial, sans-serif; background: #faf8f3; padding: 40px; border-radius: 24px; max-width: 800px; margin: auto; color: #111;">
-      <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 32px;">
-        <div style="display: flex; flex-direction: row; align-items: center;">
-          ${logoTag ? `<div style='background: #fff; border: 2px solid #111; border-radius: 8px; width: 64px; height: 64px; display: flex; align-items: center; justify-content: center; margin-right: 18px;'>${logoTag}</div>` : ''}
-          <span style="font-size: 54px; font-weight: bold; letter-spacing: -2px; margin-bottom: 8px;">Invoice</span>
+  if (templateKey === 'minimal') {
+    return `
+      <div style="font-family: 'Segoe UI', Arial, sans-serif; background: #fff; color: #222; max-width: 900px; margin: 40px auto; border-radius: 18px; padding: 0; overflow: hidden;">
+        <div style="display: flex; align-items: flex-start; padding: 32px 40px 0 40px;">
+          <div style="flex: 0 0 90px; display: flex; align-items: flex-start; justify-content: center;">
+            ${logoTag ? `<div style='width: 80px; height: 80px; display: flex; align-items: center; justify-content: center;'>${logoTag}</div>` : ''}
+          </div>
+          <div style="flex: 1; display: flex; flex-direction: column; align-items: flex-end;">
+            <div style="font-size: 15px; color: #222; font-weight: bold;">Émetteur ou Émettrice</div>
+            <div style="font-size: 18px; font-weight: bold; margin-bottom: 2px;">${profile.name || ''}</div>
+            <div style="font-size: 15px; color: #222;">${profile.address || ''}</div>
+            <div style="font-size: 15px; color: #222;">${profile.email || ''}</div>
+            <div style="font-size: 15px; color: #222;">${profile.siret ? 'SIREN ' + profile.siret : ''}</div>
+          </div>
         </div>
-        <div style="text-align: right; min-width: 180px;">
-          <div style="font-size: 18px; margin-bottom: 2px;">${new Date().toLocaleDateString()}</div>
-          <div style="font-size: 16px; font-weight: bold;">Invoice No. <span style="font-weight: 900;">${invoice.id || ''}</span></div>
+        <div style="padding: 0 40px 0 40px; margin-top: 18px; display: flex; align-items: flex-start; justify-content: space-between;">
+          <div style="flex: 1;">
+            <div style="font-size: 24px; font-weight: bold; color: #222; margin-bottom: 8px;">Facture</div>
+            <div style="font-size: 15px; color: #222; font-weight: bold;">Numéro</div>
+            <div style="font-size: 17px; font-weight: bold; margin-bottom: 2px;">${invoice.id || ''}</div>
+            <div style="font-size: 15px; color: #222; font-weight: bold;">Date d'émission</div>
+            <div style="font-size: 15px; margin-bottom: 2px;">${new Date().toLocaleDateString()}</div>
+          </div>
+          <div style="flex: 2; text-align: right;">
+            <div style="font-size: 15px; color: #222; font-weight: bold;">Client ou Cliente</div>
+            <div style="font-size: 18px; font-weight: bold; margin-bottom: 2px;">${client ? client.firstName + ' ' + client.lastName : ''}</div>
+            <div style="font-size: 15px; color: #222;">${client?.company || ''}</div>
+            <div style="font-size: 15px; color: #222;">${client?.address || ''}</div>
+            <div style="font-size: 15px; color: #222;">${client?.email || ''}</div>
+            <div style="font-size: 15px; color: #222;">${client?.phone || ''}</div>
+          </div>
+        </div>
+        <div style="padding: 0 40px; margin-top: 32px;">
+          <table style="width: 100%; border-collapse: collapse; margin-bottom: 18px;">
+            <thead>
+              <tr style="background: #f6f6f6;">
+                <th style="text-align: left; padding: 10px 6px; font-size: 15px;">Produits</th>
+                <th style="text-align: center; padding: 10px 6px; font-size: 15px;">Qté</th>
+                <th style="text-align: right; padding: 10px 6px; font-size: 15px;">Prix u. HT</th>
+                <th style="text-align: right; padding: 10px 6px; font-size: 15px;">Total HT</th>
+                <th style="text-align: right; padding: 10px 6px; font-size: 15px;">Total TTC</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${invoice.items.map((item: InvoiceItem) => `
+                <tr>
+                  <td style="padding: 10px 6px; border-bottom: 1px solid #eee;">${item.description}</td>
+                  <td style="padding: 10px 6px; text-align: center; border-bottom: 1px solid #eee;">${item.quantity}</td>
+                  <td style="padding: 10px 6px; text-align: right; border-bottom: 1px solid #eee;">${item.rate} €</td>
+                  <td style="padding: 10px 6px; text-align: right; border-bottom: 1px solid #eee;">${(parseFloat(item.rate || '0') * parseFloat(item.quantity || '0')).toFixed(2)} €</td>
+                  <td style="padding: 10px 6px; text-align: right; border-bottom: 1px solid #eee;">${(parseFloat(item.rate || '0') * parseFloat(item.quantity || '0')).toFixed(2)} €</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+          <div style="display: flex; justify-content: space-between; margin-top: 18px;">
+            <div style="flex: 1;">
+              <div style="font-size: 15px; color: #222; font-weight: bold; margin-bottom: 4px;">Détails TVA</div>
+              <div style="font-size: 15px;">Taux : 0%</div>
+              <div style="font-size: 15px;">Montant TVA : 0,00 €</div>
+              <div style="font-size: 15px;">Base HT : ${subtotal.toFixed(2)} €</div>
+            </div>
+            <div style="flex: 1; text-align: right;">
+              <div style="font-size: 15px; color: #222; font-weight: bold; margin-bottom: 4px;">Récapitulatif</div>
+              <div style="font-size: 15px;">Total HT : ${subtotal.toFixed(2)} €</div>
+              <div style="font-size: 15px;">Total TVA : 0,00 €</div>
+              <div style="font-size: 18px; font-weight: bold; margin-top: 6px;">Total TTC : ${subtotal.toFixed(2)} €</div>
+            </div>
+          </div>
+        </div>
+        <div style="padding: 0 40px; margin-top: 32px; display: flex; gap: 24px;">
+          <div style="flex: 1; background: #f6f6f6; border-radius: 10px; padding: 16px;">
+            <div style="font-size: 15px; color: #222; font-weight: bold; margin-bottom: 4px;">Paiement</div>
+            <div style="font-size: 15px;">Moyen de paiement : Virement</div>
+            <div style="font-size: 15px;">Référence : Merci d'inclure la référence dans le libellé de votre virement pour que votre paiement soit correctement identifié.</div>
+          </div>
+          <div style="flex: 1; background: #f6f6f6; border-radius: 10px; padding: 16px;">
+            <div style="font-size: 15px; color: #222; font-weight: bold; margin-bottom: 4px;">Mention spéciale</div>
+            <div style="font-size: 15px;">Merci pour votre confiance !</div>
+          </div>
+        </div>
+        <div style="padding: 0 40px; margin-top: 24px; margin-bottom: 18px;">
+        </div>
+        <div style="padding: 0 40px 18px 40px; font-size: 13px; color: #222; text-align: right; font-weight: bold;">${profile.name || ''} | ${profile.siret ? 'SIREN ' + profile.siret : ''}</div>
+      </div>
+    `;
+  }
+
+  if (templateKey === 'classic') {
+    return `
+      <div style="font-family: 'Segoe UI', Arial, Helvetica, sans-serif; background: #f8f6ed; color: #222; max-width: 900px; margin: 40px auto; border-radius: 18px; padding: 0; overflow: hidden;">
+        <div style='padding: 48px 48px 0 48px;'>
+          <div style='display: flex; justify-content: space-between; align-items: flex-start;'>
+            <div style='font-size: 64px; font-weight: bold; letter-spacing: -2px; margin-bottom: 0; line-height: 1;'>Invoice</div>
+            <div style='text-align: right; margin-top: 12px;'>
+              <div style='font-size: 17px; margin-bottom: 2px;'>${new Date().toLocaleDateString()}</div>
+              <div style='font-size: 17px; font-weight: bold;'>Invoice No. <span style='font-weight: 900;'>${invoice.id || ''}</span></div>
+            </div>
+          </div>
+          <hr style='border: none; border-top: 2px solid #d6d2c4; margin: 32px 0 18px 0;' />
+          <div style='display: flex; justify-content: flex-start; align-items: flex-start; margin-bottom: 18px;'>
+            <div style='flex: 1;'>
+              <div style='font-weight: bold; margin-bottom: 6px;'>Billed to:</div>
+              <div style='margin-bottom: 2px;'>${client ? client.firstName + ' ' + client.lastName : ''}</div>
+              <div style='margin-bottom: 2px; color: #444;'>${client?.phone || ''}</div>
+              <div style='margin-bottom: 2px; color: #444;'>${client?.address || ''}</div>
+            </div>
+          </div>
+          <hr style='border: none; border-top: 2px solid #d6d2c4; margin: 18px 0 18px 0;' />
+          <table style='width: 100%; border-collapse: collapse; margin-bottom: 32px;'>
+            <thead>
+              <tr style='background: #f8f6ed; border-bottom: 2px solid #d6d2c4;'>
+                <th style='text-align: left; padding: 10px 4px; font-size: 16px;'>Description</th>
+                <th style='text-align: right; padding: 10px 4px; font-size: 16px;'>Rate</th>
+                <th style='text-align: right; padding: 10px 4px; font-size: 16px;'>Hours</th>
+                <th style='text-align: right; padding: 10px 4px; font-size: 16px;'>Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${invoice.items.map((item: InvoiceItem) => `
+                <tr>
+                  <td style='padding: 10px 4px; border-bottom: 1px solid #e6e2d8;'>${item.description}</td>
+                  <td style='padding: 10px 4px; text-align: right; border-bottom: 1px solid #e6e2d8;'>${item.rate} €</td>
+                  <td style='padding: 10px 4px; text-align: right; border-bottom: 1px solid #e6e2d8;'>${item.quantity}</td>
+                  <td style='padding: 10px 4px; text-align: right; border-bottom: 1px solid #e6e2d8;'>${(parseFloat(item.rate || '0') * parseFloat(item.quantity || '0')).toFixed(2)} €</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+          <div style='display: flex; flex-direction: column; align-items: flex-end; margin-bottom: 32px;'>
+            <div style='font-size: 16px; margin-bottom: 4px;'>Subtotal <span style='margin-left: 32px; font-weight: bold;'>${subtotal.toFixed(2)} €</span></div>
+            <div style='font-size: 16px; margin-bottom: 4px;'>Tax (0%) <span style='margin-left: 32px; font-weight: bold;'>0.00 €</span></div>
+            <div style='font-size: 22px; font-weight: bold;'>Total <span style='margin-left: 32px;'>${subtotal.toFixed(2)} €</span></div>
+          </div>
+          <hr style='border: none; border-top: 2px solid #d6d2c4; margin: 32px 0 18px 0;' />
+          <div style='display: flex; flex-direction: row; justify-content: space-between; align-items: flex-start; margin-bottom: 24px;'>
+            <div style='flex: 1;'>
+              <div style='font-weight: bold; margin-bottom: 4px;'>Payment Information</div>
+              <div style='margin-bottom: 2px;'>${profile.name || ''}</div>
+              <div style='margin-bottom: 2px;'>${profile.siret ? 'SIRET : ' + profile.siret : ''}</div>
+              <div style='margin-bottom: 2px;'>${profile.email || ''}</div>
+              <div style='margin-bottom: 2px;'>${profile.address || ''}</div>
+            </div>
+            <div style='flex: 1; text-align: right;'>
+              <div style='font-weight: bold; margin-bottom: 4px;'>${profile.name || ''}</div>
+              ${logoTag}
+              <div style='margin-bottom: 2px;'>${profile.address || ''}</div>
+              <div style='margin-bottom: 2px;'>${profile.email || ''}</div>
+            </div>
+          </div>
         </div>
       </div>
-      <hr style="border: none; border-top: 2px solid #222; margin: 18px 0 18px 0;" />
-      <div style="display: flex; justify-content: flex-start; align-items: flex-start; margin-bottom: 18px;">
-        <div style="flex: 1;">
-          <div style="font-weight: bold; margin-bottom: 6px;">Billed to:</div>
-          <div style="margin-bottom: 2px;">${client ? client.firstName + ' ' + client.lastName : ''}</div>
-          <div style="margin-bottom: 2px;">${client?.phone || ''}</div>
-          <div style="margin-bottom: 2px;">${client?.address || ''}</div>
-        </div>
-      </div>
-      <hr style="border: none; border-top: 2px solid #222; margin: 18px 0 18px 0;" />
-      <table style="width: 100%; border-collapse: collapse; margin-bottom: 32px;">
-        <thead>
-          <tr style="background: #faf8f3; border-bottom: 2px solid #222;">
-            <th style="text-align: left; padding: 8px 4px; font-size: 16px;">Description</th>
-            <th style="text-align: right; padding: 8px 4px; font-size: 16px;">Rate</th>
-            <th style="text-align: right; padding: 8px 4px; font-size: 16px;">Hours</th>
-            <th style="text-align: right; padding: 8px 4px; font-size: 16px;">Amount</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${itemsRows}
-        </tbody>
-      </table>
-      <div style="display: flex; flex-direction: column; align-items: flex-end; margin-bottom: 32px;">
-        <div style="font-size: 16px; margin-bottom: 4px;">Subtotal <span style="margin-left: 32px; font-weight: bold;">${subtotal.toFixed(2)} €</span></div>
-        <div style="font-size: 16px; margin-bottom: 4px;">Tax (0%) <span style="margin-left: 32px; font-weight: bold;">0.00 €</span></div>
-        <div style="font-size: 22px; font-weight: bold;">Total <span style="margin-left: 32px;">${subtotal.toFixed(2)} €</span></div>
-      </div>
-      <hr style="border: none; border-top: 2px solid #222; margin: 32px 0 18px 0;" />
-      <div style="display: flex; flex-direction: row; justify-content: space-between; align-items: flex-start;">
-        <div style="flex: 1;">
-          <div style="font-weight: bold; margin-bottom: 4px;">Payment Information</div>
-          <div style="margin-bottom: 2px;">${profile.name || ''}</div>
-          <div style="margin-bottom: 2px;">${profile.siret ? 'SIRET : ' + profile.siret : ''}</div>
-          <div style="margin-bottom: 2px;">${profile.email || ''}</div>
-          <div style="margin-bottom: 2px;">${profile.address || ''}</div>
-        </div>
-        <div style="flex: 1; text-align: right;">
-          <div style="font-weight: bold; margin-bottom: 4px;">${profile.name || ''}</div>
-          ${logoTag}
-          <div style="margin-bottom: 2px;">${profile.address || ''}</div>
-          <div style="margin-bottom: 2px;">${profile.email || ''}</div>
-        </div>
-      </div>
-    </div>
-  `;
+    `;
+  }
 }
 
 export default function InvoicesScreen() {
@@ -189,13 +299,32 @@ export default function InvoicesScreen() {
     })();
   }, []);
 
-  const openCreateModal = () => {
+  const openCreateModal = async () => {
     setEditInvoice(null);
     setForm({ clientId: '', title: '', amount: '', template: 'classic', items: [{ description: '', rate: '', quantity: '' }] });
+    // Recharge le profil à jour
+    const p = await AsyncStorage.getItem('userProfile');
+    if (p) setProfile(JSON.parse(p));
     setModalVisible(true);
   };
 
-  const saveInvoice = () => {
+  const getNextInvoiceNumber = () => {
+    const year = new Date().getFullYear();
+    // Chercher le plus grand numéro existant pour l'année en cours
+    const yearInvoices = invoices.filter(inv => inv.id && inv.id.startsWith(`${year}-`));
+    let maxSeq = 0;
+    for (const inv of yearInvoices) {
+      const parts = inv.id.split('-');
+      if (parts.length === 2 && !isNaN(Number(parts[1]))) {
+        const seq = parseInt(parts[1]);
+        if (seq > maxSeq) maxSeq = seq;
+      }
+    }
+    const newSeq = maxSeq + 1;
+    return `${year}-${String(newSeq).padStart(4, '0')}`;
+  };
+
+  const saveInvoice = async () => {
     console.log('saveInvoice form:', form, 'editInvoice:', editInvoice);
     if (!form.title || !form.clientId) {
       Alert.alert('Tous les champs sont obligatoires');
@@ -204,7 +333,9 @@ export default function InvoicesScreen() {
     if (editInvoice) {
       updateInvoice({ ...editInvoice, ...form });
     } else {
-      addInvoice({ ...form, paid: false });
+      // Générer le numéro de facture basé sur la liste réelle
+      const invoiceNumber = getNextInvoiceNumber();
+      addInvoice({ ...form, paid: false, id: invoiceNumber } as any);
     }
     setModalVisible(false);
   };
@@ -212,10 +343,26 @@ export default function InvoicesScreen() {
   const handleDownload = async (invoice: Invoice) => {
     setDownloadingId(invoice.id);
     const client = clients.find((c: Client) => c.id === invoice.clientId);
-    const html = getInvoiceHTML(invoice, client, invoice.template, profile || {});
+    const html = await getInvoiceHTML(invoice, client, invoice.template, profile || {});
     try {
       const { uri } = await Print.printToFileAsync({ html });
-      await Sharing.shareAsync(uri);
+      const d = new Date();
+      const year = d.getFullYear();
+      const month = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      const safeTitle = (invoice.title || 'Facture').replace(/[^a-zA-Z0-9-_ ]/g, '').replace(/\s+/g, '_');
+      const safeId = (invoice.id || '').replace(/[^a-zA-Z0-9-_]/g, '');
+      // Extraire le numéro de séquence de la facture (après le tiret)
+      let seq = '';
+      if (invoice.id && invoice.id.includes('-')) {
+        seq = invoice.id.split('-')[1];
+      } else {
+        seq = safeId;
+      }
+      const fileName = `${safeTitle}_${year}-${month}-${day}-${seq}.pdf`;
+      const newUri = FileSystem.cacheDirectory + fileName;
+      await FileSystem.moveAsync({ from: uri, to: newUri });
+      await Sharing.shareAsync(newUri);
     } catch (e) {
       Alert.alert('Erreur', 'La génération du PDF a échoué.');
     }
@@ -240,13 +387,10 @@ export default function InvoicesScreen() {
     classic: require('../assets/images/invoice-template-1.jpg'),
     modern: require('../assets/images/invoice-template-2.jpg'),
     minimal: require('../assets/images/invoice-template-3.jpg'),
-    corporate: require('../assets/images/invoice-template-4.jpg'),
-    fun: require('../assets/images/invoice-template-1.jpg'),
-    prominimal: require('../assets/images/invoice-template-2.jpg'),
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#f8f4f1', padding: 24, paddingTop: 40 }}>
+    <View style={{ flex: 1, backgroundColor: '#f8f4f1', padding: 24, marginTop: 40 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'center', marginBottom: 24 }}>
         <TouchableOpacity onPress={() => setActiveTab('invoices')} style={{ marginRight: 32 }}>
 
@@ -254,11 +398,11 @@ export default function InvoicesScreen() {
       </View>
       {activeTab === 'invoices' && (
         <View style={{ alignItems: 'center', width: '100%' }}>
-          {/* Titre modernisé avec logo */}
+          {/* Titre modernisé avec icône */}
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: 18 }}>
-            <FactoInvoiceIcon size={36} style={{ marginRight: 10 }} />
+            <FactoInvoiceIcon size={38} style={{ marginRight: 10 }} />
             <Text style={{ color: '#3a3e46', fontSize: 32, fontWeight: 'bold', fontFamily: 'Delight', textAlign: 'center', letterSpacing: -1 }}>
-              Factures
+              Invoices
             </Text>
           </View>
           {/* Bouton modernisé */}
@@ -283,7 +427,7 @@ export default function InvoicesScreen() {
                       <View style={{ flex: 1 }}>
                           <Text style={{ color: '#3a3e46', fontSize: 20, fontWeight: 'bold', fontFamily: 'Delight', marginBottom: 2 }}>{item.title}</Text>
                           <Text style={{ color: '#6b6764', fontSize: 15, marginBottom: 2 }}>Client : {client ? `${client.firstName} ${client.lastName}` : '—'}</Text>
-                          <Text style={{ color: '#6b6764', fontSize: 17, fontWeight: 'bold', marginBottom: 2 }}>Montant : {item.amount} €</Text>
+                          <Text style={{ color: '#6b6764', fontSize: 14, fontWeight: 'bold', marginBottom: 2 }}>Montant : {item.amount} €</Text>
                           <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 2, marginTop: 2 }}>
                             <InvoicePaidCheckbox paid={item.paid} onToggle={() => updateInvoice({ id: item.id, paid: !item.paid })} size={22} />
                             <Text style={{ color: item.paid ? '#22c55e' : '#f59e42', fontWeight: 'bold', fontSize: 15, backgroundColor: item.paid ? '#e7fbe9' : '#fff7e6', borderRadius: 8, alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 2 }}>
@@ -303,7 +447,7 @@ export default function InvoicesScreen() {
                           <TouchableOpacity onPress={() => handleDownload(item)} disabled={downloadingId === item.id} style={{ backgroundColor: '#f3f2f1', borderRadius: 50, padding: 8, marginBottom: 4 }}>
                             <DownloadIcon color="#111" size={20} />
                           </TouchableOpacity>
-                          <TouchableOpacity onPress={() => { setPreviewHTML(getInvoiceHTML(item, client, item.template, profile || {})); setShowPreview(true); }} style={{ backgroundColor: '#f3f2f1', borderRadius: 50, padding: 8, marginBottom: 4 }}>
+                          <TouchableOpacity onPress={async () => { setPreviewHTML(await getInvoiceHTML(item, client, item.template, profile || {})); setShowPreview(true); }} style={{ backgroundColor: '#f3f2f1', borderRadius: 50, padding: 8, marginBottom: 4 }}>
                             <EyeIcon color="#111" size={20} />
                           </TouchableOpacity>
                           <TouchableOpacity onPress={() => setConfirmDeleteId(item.id)} style={{ backgroundColor: '#f3f2f1', borderRadius: 50, padding: 8 }}>
@@ -458,12 +602,34 @@ export default function InvoicesScreen() {
                   </TouchableOpacity>
                 </Modal>
               </ScrollView>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 16 }}>
-                <TouchableOpacity onPress={() => setModalVisible(false)} style={{ backgroundColor: '#E5E7EB', borderRadius: 14, paddingVertical: 12, paddingHorizontal: 28, flex: 1, marginRight: 8, alignItems: 'center', shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}>
+              <View style={{ flexDirection: 'row', marginTop: 16 }}>
+                <TouchableOpacity
+                  onPress={() => setModalVisible(false)}
+                  style={{
+                    backgroundColor: '#E5E7EB',
+                    borderRadius: 14,
+                    paddingVertical: 14,
+                    flex: 1,
+                    marginRight: 8,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    minHeight: 48
+                  }}>
                   <Text style={{ color: '#888', fontWeight: 'bold', fontSize: 16 }}>Annuler</Text>
                 </TouchableOpacity>
-                <TouchableOpacity onPress={saveInvoice} style={{ backgroundColor: '#111', borderRadius: 14, paddingVertical: 12, paddingHorizontal: 28, flex: 1, marginLeft: 8, alignItems: 'center', shadowColor: '#5090fe', shadowOpacity: 0.10, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}>
-                  <Text style={{ color: 'white', fontWeight: 'bold', fontSize: 16 }}> {editInvoice ? 'Enregistrer' : 'Créer'} </Text>
+                <TouchableOpacity
+                  onPress={saveInvoice}
+                  style={{
+                    backgroundColor: '#111',
+                    borderRadius: 14,
+                    paddingVertical: 14,
+                    flex: 1,
+                    marginLeft: 8,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    minHeight: 48
+                  }}>
+                  <Text style={{ color: 'white', fontWeight: 'bold', fontSize: 16 }}>{editInvoice ? 'Enregistrer' : 'Créer'}</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -486,19 +652,19 @@ export default function InvoicesScreen() {
           </View>
         </TouchableOpacity>
       </Modal>
-      {/* Modal de confirmation suppression */}
       <Modal visible={!!confirmDeleteId} transparent animationType="fade">
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.18)', justifyContent: 'center', alignItems: 'center' }}>
           <View style={{ width: '90%', maxWidth: 340, backgroundColor: '#fff', borderRadius: 24, padding: 28, alignItems: 'center', shadowColor: '#000', shadowOpacity: 0.10, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 8 }}>
             <FactoInvoiceIcon size={48} style={{ marginBottom: 12 }} />
             <Text style={{ color: '#3a3e46', fontSize: 20, fontWeight: 'bold', fontFamily: 'Delight', textAlign: 'center', marginBottom: 12 }}>
-              Êtes-vous sûr de vouloir supprimer cette facture ?
+            Êtes-vous sûr de vouloir supprimer la facture ?
             </Text>
-            <View style={{ flexDirection: 'row', justifyContent: 'center', marginTop: 8 }}>
-              <TouchableOpacity onPress={() => setConfirmDeleteId(null)} style={{ backgroundColor: '#E5E7EB', borderRadius: 14, paddingVertical: 12, paddingHorizontal: 28, marginRight: 8, alignItems: 'center', shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}>
+        
+            <View style={{ flexDirection: 'row', marginTop: 8 }}>
+              <TouchableOpacity onPress={() => setConfirmDeleteId(null)} style={{ backgroundColor: '#E5E7EB', borderRadius: 14, paddingVertical: 14, flex: 1, marginRight: 8, alignItems: 'center', justifyContent: 'center', minHeight: 48 }}>
                 <Text style={{ color: '#888', fontWeight: 'bold', fontSize: 16 }}>Annuler</Text>
               </TouchableOpacity>
-              <TouchableOpacity onPress={() => { if (confirmDeleteId) { deleteInvoice(confirmDeleteId); setConfirmDeleteId(null); } }} style={{ backgroundColor: '#ef4444', borderRadius: 14, paddingVertical: 12, paddingHorizontal: 28, marginLeft: 8, alignItems: 'center', shadowColor: '#d32f2f', shadowOpacity: 0.10, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}>
+              <TouchableOpacity onPress={() => { if (confirmDeleteId) deleteInvoice(confirmDeleteId); setConfirmDeleteId(null); }} style={{ backgroundColor: '#d32f2f', borderRadius: 14, paddingVertical: 14, flex: 1, marginLeft: 8, alignItems: 'center', justifyContent: 'center', minHeight: 48 }}>
                 <Text style={{ color: 'white', fontWeight: 'bold', fontSize: 16 }}>Supprimer</Text>
               </TouchableOpacity>
             </View>

@@ -2,6 +2,7 @@ import { Picker } from '@react-native-picker/picker';
 import React, { useContext, useState } from 'react';
 import { FlatList, Modal, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import DeleteIcon from '../components/DeleteIcon';
+import EditIcon from '../components/EditIcon';
 import FactoPaymentIcon from '../components/FactoPaymentIcon';
 import InvoicePaidCheckbox from '../components/InvoicePaidCheckbox';
 import { DataContext } from './dataContext';
@@ -11,6 +12,7 @@ export default function PaymentsScreen() {
   const [modalVisible, setModalVisible] = useState(false);
   const [form, setForm] = useState<{ invoiceId: string; amount: string; date: string; status: 'Reçu' | 'En attente'; method: string; }>({ invoiceId: '', amount: '', date: '', status: 'En attente', method: '' });
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [editPayment, setEditPayment] = useState<any>(null);
 
   const handleAddPayment = () => {
     if (!form.invoiceId || !form.amount || !form.date) return;
@@ -53,26 +55,34 @@ export default function PaymentsScreen() {
                 const invoice = invoices.find(inv => inv.id === item.invoiceId);
                 const client = invoice ? clients.find(c => c.id === invoice.clientId) : null;
                 return (
-                  <View style={{ backgroundColor: '#eeeae7', borderRadius: 22, padding: 20, marginBottom: 24, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ color: '#3a3e46', fontSize: 20, fontWeight: 'bold', fontFamily: 'Delight', marginBottom: 2 }}>Facture : {invoice ? invoice.title : '—'}</Text>
-                      <Text style={{ color: '#6b6764', fontSize: 15, marginBottom: 2 }}>Client : {client ? `${client.firstName} ${client.lastName}` : '—'}</Text>
-                      <Text style={{ color: '#6b6764', fontSize: 15, marginBottom: 2 }}>Date : {item.date}</Text>
-                      <Text style={{ color: '#6b6764', fontSize: 15, marginBottom: 2 }}>Méthode : {item.method}</Text>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 2, marginTop: 2 }}>
+                  <View style={{ backgroundColor: '#eeeae7', borderRadius: 22, padding: 20, marginBottom: 24 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 2 }}>
+                      <Text style={{ color: '#3a3e46', fontSize: 18, fontWeight: 'bold', fontFamily: 'Delight' }}>Facture : {invoice ? invoice.title : '—'}</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <TouchableOpacity onPress={() => { setEditPayment(item); setForm(item); setModalVisible(true); }} style={{ backgroundColor: '#f3f2f1', borderRadius: 50, padding: 8, marginRight: 4 }}>
+                          <EditIcon color="#111" size={20} />
+                        </TouchableOpacity>
+                        <TouchableOpacity onPress={() => setConfirmDeleteId(item.id)} style={{ backgroundColor: '#f3f2f1', borderRadius: 50, padding: 8 }}>
+                          <DeleteIcon color="#d32f2f" size={20} />
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                    <Text style={{ color: '#6b6764', fontSize: 15, fontStyle: 'italic', marginBottom: 2 }}>Client : {client ? `${client.firstName} ${client.lastName}` : '—'}</Text>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 2, marginBottom: 2 }}>
+                      <Text style={{ color: '#b0aca9', fontSize: 14 }}>Date : {item.date}</Text>
+                      <Text style={{ color: '#b0aca9', fontSize: 14 }}>Méthode : {item.method}</Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                         <InvoicePaidCheckbox paid={item.status === 'Reçu'} onToggle={() => toggleStatus(item.id)} size={22} />
                         <Text style={{ color: item.status === 'Reçu' ? '#22c55e' : '#f59e42', fontWeight: 'bold', fontSize: 15, backgroundColor: item.status === 'Reçu' ? '#e7fbe9' : '#fff7e6', borderRadius: 8, alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 2, marginLeft: 6 }}>
                           {item.status}
                         </Text>
                       </View>
+                      <View style={{ backgroundColor: '#f3f2f1', borderRadius: 50, paddingVertical: 8, paddingHorizontal: 20, minWidth: 70, alignItems: 'center' }}>
+                        <Text style={{ color: '#222', fontWeight: 'bold', fontSize: 18, fontFamily: 'Delight', textAlign: 'center' }}>{item.amount} €</Text>
+                      </View>
                     </View>
-                    {/* Badge montant */}
-                    <View style={{ borderWidth: 3, borderColor: '#fff', backgroundColor: 'transparent', borderRadius: 50, paddingVertical: 10, paddingHorizontal: 22, minWidth: 80, alignItems: 'center', justifyContent: 'center', marginLeft: 16 }}>
-                      <Text style={{ color: '#222', fontWeight: 'bold', fontSize: 22, fontFamily: 'Delight', textAlign: 'center' }}>{item.amount} €</Text>
-                    </View>
-                    <TouchableOpacity onPress={() => setConfirmDeleteId(item.id)} style={{ backgroundColor: '#f3f2f1', borderRadius: 50, padding: 8, flexDirection: 'row', alignItems: 'center', marginLeft: 8 }}>
-                      <DeleteIcon color="#d32f2f" size={20} />
-                    </TouchableOpacity>
                   </View>
                 );
               }}
@@ -87,7 +97,9 @@ export default function PaymentsScreen() {
       <Modal visible={modalVisible} animationType="slide" transparent>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.12)', justifyContent: 'center', alignItems: 'center' }}>
           <View style={{ width: '92%', maxWidth: 420, backgroundColor: '#f8f4f1', borderRadius: 28, padding: 28, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 6 }}>
-            <Text style={{ color: '#3a3e46', fontSize: 24, fontWeight: 'bold', fontFamily: 'Delight', marginBottom: 18, textAlign: 'center' }}>Ajouter un paiement</Text>
+            <Text style={{ color: '#3a3e46', fontSize: 24, fontWeight: 'bold', fontFamily: 'Delight', marginBottom: 18, textAlign: 'center' }}>
+              {editPayment ? 'Éditer le paiement' : 'Ajouter un paiement'}
+            </Text>
             <Text style={{ color: '#3a3e46', marginBottom: 4, fontWeight: 'bold', fontSize: 15 }}>Facture</Text>
             <View style={{ backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: '#e0dcd7', marginBottom: 12 }}>
               <Picker
@@ -141,8 +153,13 @@ export default function PaymentsScreen() {
               </TouchableOpacity>
               <TouchableOpacity onPress={() => {
                 if (!form.invoiceId || !form.amount || !form.date) return;
-                addPayment(form);
+                if (editPayment) {
+                  updatePayment({ id: editPayment.id, ...form });
+                } else {
+                  addPayment(form);
+                }
                 setForm({ invoiceId: '', amount: '', date: '', status: 'En attente', method: '' });
+                setEditPayment(null);
                 setModalVisible(false);
               }} style={{ backgroundColor: '#111', borderRadius: 14, paddingVertical: 12, paddingHorizontal: 28, flex: 1, marginLeft: 8, alignItems: 'center', shadowColor: '#5090fe', shadowOpacity: 0.10, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}>
                 <Text style={{ color: 'white', fontWeight: 'bold', fontSize: 16 }}>Ajouter</Text>

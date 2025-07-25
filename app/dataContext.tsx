@@ -86,7 +86,7 @@ export const DataProvider = ({ children }: { children: React.ReactNode }) => {
   const deleteClient = (id: string) => setClients(prev => prev.filter(c => c.id !== id));
 
   // Invoices
-  const addInvoice = (i: Omit<Invoice, 'id'>) => setInvoices(prev => [...prev, { ...i, id: Date.now().toString() }]);
+  const addInvoice = (i: Omit<Invoice, 'id'> & { id?: string }) => setInvoices(prev => [...prev, { ...i, id: i.id || Date.now().toString() }]);
   const updateInvoice = (i: Partial<Invoice> & { id: string }) => setInvoices(prev => prev.map(inv => inv.id === i.id ? { ...inv, ...i } : inv));
   const deleteInvoice = (id: string) => setInvoices(prev => prev.filter(inv => inv.id !== id));
 

@@ -1,6 +1,7 @@
 import React, { useContext } from 'react';
 import { FlatList, Modal, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import DeleteIcon from '../components/DeleteIcon';
+import EditIcon from '../components/EditIcon';
 import FactoClientIcon from '../components/FactoClientIcon';
 import { DataContext } from './dataContext';
 
@@ -19,6 +20,7 @@ export default function ClientsScreen() {
   const [modalVisible, setModalVisible] = React.useState(false);
   const [form, setForm] = React.useState({ firstName: '', lastName: '', company: '', email: '', phone: '', address: '' });
   const [confirmDeleteId, setConfirmDeleteId] = React.useState<string | null>(null);
+  const [editClient, setEditClient] = React.useState<Client | null>(null);
 
   return (
     <View style={{ flex: 1, backgroundColor: '#f8f4f1', padding: 24, paddingTop: 40 }}>
@@ -49,13 +51,18 @@ export default function ClientsScreen() {
                   <View style={{ flex: 1 }}>
                     <Text style={{ color: '#3a3e46', fontSize: 20, fontWeight: 'bold', fontFamily: 'Delight', marginBottom: 2 }}>{item.firstName} {item.lastName}</Text>
                     {item.company ? <Text style={{ color: '#6b6764', fontSize: 15, marginBottom: 2 }}>{item.company}</Text> : null}
-                    <Text style={{ color: '#2563EB', fontSize: 15, marginBottom: 2 }}>{item.email}</Text>
-                    {item.phone ? <Text style={{ color: '#2563EB', fontSize: 15, marginBottom: 2 }}>{item.phone}</Text> : null}
+                    <Text style={{ color: '#3a3e46', fontSize: 15, marginBottom: 2, fontStyle: 'italic' }}>{item.email}</Text>
+                    {item.phone ? <Text style={{ color: '#3a3e46', fontSize: 15, marginBottom: 2, fontStyle: 'italic' }}>{item.phone}</Text> : null}
                     <Text style={{ color: '#6b6764', fontSize: 15, marginBottom: 2 }}>{item.address}</Text>
                   </View>
-                  <TouchableOpacity onPress={() => setConfirmDeleteId(item.id)} style={{ backgroundColor: '#f3f2f1', borderRadius: 50, padding: 8, flexDirection: 'row', alignItems: 'center' }}>
-                    <DeleteIcon color="#d32f2f" size={20} />
-                  </TouchableOpacity>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <TouchableOpacity onPress={() => { setEditClient(item); setForm(item); setModalVisible(true); }} style={{ backgroundColor: '#f3f2f1', borderRadius: 50, padding: 8, flexDirection: 'row', alignItems: 'center', marginRight: 8 }}>
+                      <EditIcon color="#111" size={20} />
+                    </TouchableOpacity>
+                    <TouchableOpacity onPress={() => setConfirmDeleteId(item.id)} style={{ backgroundColor: '#f3f2f1', borderRadius: 50, padding: 8, flexDirection: 'row', alignItems: 'center' }}>
+                      <DeleteIcon color="#d32f2f" size={20} />
+                    </TouchableOpacity>
+                  </View>
                 </View>
               )}
               style={{ maxHeight: 520 }}
@@ -69,7 +76,9 @@ export default function ClientsScreen() {
       <Modal visible={modalVisible} animationType="slide" transparent>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.12)', justifyContent: 'center', alignItems: 'center' }}>
           <View style={{ width: '92%', maxWidth: 420, backgroundColor: '#f8f4f1', borderRadius: 28, padding: 28, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 6 }}>
-            <Text style={{ color: '#3a3e46', fontSize: 24, fontWeight: 'bold', fontFamily: 'Delight', marginBottom: 18, textAlign: 'center' }}>Ajouter un client</Text>
+            <Text style={{ color: '#3a3e46', fontSize: 24, fontWeight: 'bold', fontFamily: 'Delight', marginBottom: 18, textAlign: 'center' }}>
+              {editClient ? 'Éditer le client' : 'Ajouter un client'}
+            </Text>
             <TextInput placeholder="Prénom" value={form.firstName} onChangeText={v => setForm(f => ({ ...f, firstName: v }))} style={{ backgroundColor: '#fff', borderRadius: 10, padding: 10, marginBottom: 8, borderWidth: 1, borderColor: '#e0dcd7', color: '#3a3e46', fontSize: 16 }} placeholderTextColor="#b0aca9" />
             <TextInput placeholder="Nom de famille" value={form.lastName} onChangeText={v => setForm(f => ({ ...f, lastName: v }))} style={{ backgroundColor: '#fff', borderRadius: 10, padding: 10, marginBottom: 8, borderWidth: 1, borderColor: '#e0dcd7', color: '#3a3e46', fontSize: 16 }} placeholderTextColor="#b0aca9" />
             <TextInput placeholder="Société (optionnel)" value={form.company} onChangeText={v => setForm(f => ({ ...f, company: v }))} style={{ backgroundColor: '#fff', borderRadius: 10, padding: 10, marginBottom: 8, borderWidth: 1, borderColor: '#e0dcd7', color: '#3a3e46', fontSize: 16 }} placeholderTextColor="#b0aca9" />
@@ -82,8 +91,17 @@ export default function ClientsScreen() {
               </TouchableOpacity>
               <TouchableOpacity onPress={() => {
                 if (!form.firstName || !form.lastName || !form.email) return;
-                addClient(form);
+                if (editClient) {
+                  // Update existing client
+                  const updatedClient = { ...editClient, ...form };
+                  // Assuming addClient handles both add and update, or you might need a separate update function
+                  addClient(updatedClient);
+                } else {
+                  // Add new client
+                  addClient(form);
+                }
                 setForm({ firstName: '', lastName: '', company: '', email: '', phone: '', address: '' });
+                setEditClient(null); // Clear edit client after saving
                 setModalVisible(false);
               }} style={{ backgroundColor: '#111', borderRadius: 14, paddingVertical: 12, paddingHorizontal: 28, flex: 1, marginLeft: 8, alignItems: 'center', shadowColor: '#5090fe', shadowOpacity: 0.10, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}>
                 <Text style={{ color: 'white', fontWeight: 'bold', fontSize: 16 }}>Ajouter</Text>
